@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, Text, TouchableOpacity, ActivityIndicator, Easing } from 'react-native';
 import type { Prefs } from '@illusive/prefs';
 import { GLOBALS } from '@illusive/globals';
-import { is_empty } from '@common/utils/util';
-import { artist_string } from '@illusive/illusive_utils';
+import { artist_string, track_exists } from '@illusive/illusive_utils';
 import { Ionicons } from '@expo/vector-icons';
 import IImage from '@components/IImage';
 import usePTheme from '@hooks/usePTheme';
 import useDimensions from '@hooks/useDimensions';
+import useIllusiAccount from '@hooks/useIllusiAccount';
 import TextTicker from 'react-native-text-ticker';
-import { Easing } from 'react-native';
 import { SQLTracks } from '@illusive/sql/sql_tracks';
-import { get_youtube_music_track_mix, get_soundcloud_track_mix } from '@illusive/get_track_mix';
+import { Illusi } from '@origin/illusi/illusi';
+import { IllusiViews } from '@illusive/illusi_views';
 import { illusive_track_to_track_player_track, setup_track_player } from '@illusive/track_player_service';
-import { clear_player_queue } from '@utils/player_queue';
-import EverythingPlayer, { Event, State, useTrackPlayerEvents } from 'react-native-everything-player';
+import EverythingPlayer, { Event, State, useProgress, useTrackPlayerEvents } from 'react-native-everything-player';
 import type { Track } from '@illusive/types';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
@@ -28,27 +27,42 @@ import Animated, {
 	Extrapolation
 } from 'react-native-reanimated';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import { catch_log } from '@common/utils/error_util';
+import { catch_log, generror } from '@common/utils/error_util';
 
 const SWIPE_THRESHOLD = 100;
+const SNIPPET_SECONDS = 30;
+const SOUNDTRACK_LIMIT = 100;
 
-function EmptyState(props: { loading: boolean; on_retry: () => void }) {
-	const { colors } = usePTheme();
-	if (props.loading) {
-		return (
-			<View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-				<ActivityIndicator size="large" color={colors.primary} />
-				<Text style={{ color: colors.subtext, marginTop: 16, fontSize: 14 }}>Finding recommendations…</Text>
-			</View>
-		);
+// Skipped picks stay hidden for the rest of the session; the soundtrack only changes once a day
+const skipped_ids = new Set<string>();
+
+type LoadState = 'LOADING' | 'READY' | 'ERROR';
+
+async function fetch_picks(): Promise<Track[] | 'ERROR'> {
+	const result = await Illusi.User.soundtrack(SOUNDTRACK_LIMIT);
+	if (Illusi.is_error(result)) {
+		console.warn(generror('Failed to get Samples soundtrack', 'MEDIUM', { result }));
+		return 'ERROR';
 	}
+	return result.items
+		.filter(item => item.reason === 'for_you' && !skipped_ids.has(item.track.id))
+		.map(item => IllusiViews.track(item.track))
+		.filter(track => !track_exists(track, GLOBALS.global_var.sql_tracks));
+}
+
+function snippet_start(track: Track) {
+	return track.duration > SNIPPET_SECONDS * 2 ? track.duration * 0.3 : 0;
+}
+
+function CenteredMessage(props: { icon: React.ComponentProps<typeof Ionicons>['name']; title: string; body: string; action: string; on_action: () => void }) {
+	const { colors } = usePTheme();
 	return (
 		<View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 }}>
-			<Ionicons name="color-wand-outline" size={80} color={colors.primary} />
-			<Text style={{ color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 20, textAlign: 'center' }}>No recommendations yet</Text>
-			<Text style={{ color: colors.subtext, fontSize: 15, marginTop: 12, textAlign: 'center', lineHeight: 22 }}>Make sure you have music with YouTube Music or SoundCloud IDs, and try again.</Text>
-			<TouchableOpacity onPress={props.on_retry} style={{ marginTop: 28, backgroundColor: colors.primary, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 10 }}>
-				<Text style={{ color: colors.background, fontSize: 16, fontWeight: '600' }}>Retry</Text>
+			<Ionicons name={props.icon} size={80} color={colors.primary} />
+			<Text style={{ color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 20, textAlign: 'center' }}>{props.title}</Text>
+			<Text style={{ color: colors.subtext, fontSize: 15, marginTop: 12, textAlign: 'center', lineHeight: 22 }}>{props.body}</Text>
+			<TouchableOpacity onPress={props.on_action} style={{ marginTop: 28, backgroundColor: colors.primary, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 10 }}>
+				<Text style={{ color: colors.background, fontSize: 16, fontWeight: '600' }}>{props.action}</Text>
 			</TouchableOpacity>
 			<TouchableOpacity onPress={() => router.back()} style={{ marginTop: 12, paddingHorizontal: 28, paddingVertical: 10 }}>
 				<Text style={{ color: colors.subtext, fontSize: 14 }}>Go Back</Text>
@@ -57,15 +71,19 @@ function EmptyState(props: { loading: boolean; on_retry: () => void }) {
 	);
 }
 
-function ServiceChip(props: { track: Track }) {
+function SnippetProgress(props: { track: Track; active: boolean }) {
 	const { colors } = usePTheme();
-	let label = 'Unknown';
-	let chip_color = colors.subtext;
-	if (!is_empty(props.track.youtube_id)) { label = 'YouTube'; chip_color = '#FF0000'; } else if (!is_empty(props.track.soundcloud_id)) { label = 'SoundCloud'; chip_color = '#ff5500'; } else if (!is_empty(props.track.spotify_id)) { label = 'Spotify'; chip_color = '#1db954'; }
+	const { position } = useProgress(250);
+	const start = snippet_start(props.track);
+	const ratio = props.active ? Math.min(Math.max((position - start) / SNIPPET_SECONDS, 0), 1) : 0;
+
+	useEffect(() => {
+		if (props.active && position >= start + SNIPPET_SECONDS) EverythingPlayer.pause();
+	}, [position, props.active, start]);
 
 	return (
-		<View style={{ backgroundColor: chip_color + '22', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, alignSelf: 'flex-start', marginTop: 8 }}>
-			<Text style={{ color: chip_color, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+		<View style={{ height: 3, borderRadius: 2, backgroundColor: colors.subtext + '33', marginTop: 14, overflow: 'hidden' }}>
+			<View style={{ height: '100%', width: `${ratio * 100}%`, backgroundColor: colors.primary }} />
 		</View>
 	);
 }
@@ -74,16 +92,16 @@ export default function ExtraSamplesScreen() {
 	const { colors } = usePTheme();
 	const styles = theme_styles(colors);
 	const { width: screen_width } = useDimensions();
+	const { logged_in } = useIllusiAccount();
 
-	const [recommendations, set_recommendations] = useState<Track[]>([]);
+	const [picks, set_picks] = useState<Track[]>([]);
 	const [current_index, set_current_index] = useState(0);
-	const [loading, set_loading] = useState(true);
-	const [toast, set_toast] = useState<string | null>(null);
-	const [is_previewing, set_is_previewing] = useState(false);
+	const [load_state, set_load_state] = useState<LoadState>('LOADING');
 	const [preview_state, set_preview_state] = useState<State>(State.None);
+	const [preview_uid, set_preview_uid] = useState<string | null>(null);
 
 	const is_swiping = useRef(false);
-	const toast_timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const play_generation = useRef(0);
 
 	const translate_x = useSharedValue(0);
 	const translate_y = useSharedValue(0);
@@ -130,61 +148,66 @@ export default function ExtraSamplesScreen() {
 	});
 
 	useEffect(() => {
-		load_recommendations().catch(catch_log);
-	}, []);
+		if (logged_in) load_picks().catch(catch_log);
+	}, [logged_in]);
 
-	// Kill EverythingPlayer on exit
 	useEffect(() => {
 		return () => {
-			EverythingPlayer.pause();
+			play_generation.current++;
+			GLOBALS.global_var.kill_audioplayer?.();
 			EverythingPlayer.reset();
 		};
 	}, []);
+
+	const current_track = picks[current_index] as Track | undefined;
+
+	useEffect(() => {
+		if (current_track === undefined) return;
+		play_snippet(current_track).catch(catch_log);
+	}, [current_track?.uid]);
 
 	useTrackPlayerEvents([Event.PlaybackState], (event) => {
 		set_preview_state(event.state);
 	});
 
-	async function load_recommendations() {
-		set_loading(true);
-		set_recommendations([]);
+	async function load_picks() {
+		set_load_state('LOADING');
+		set_picks([]);
 		set_current_index(0);
-
-		const seeded_tracks = GLOBALS.global_var.sql_tracks.filter(
-			t => !is_empty(t.youtube_id) || !is_empty(t.soundcloud_id)
-		);
-		if (seeded_tracks.length === 0) {
-			set_loading(false);
+		const result = await fetch_picks();
+		if (result === 'ERROR') {
+			set_load_state('ERROR');
 			return;
 		}
+		set_picks(result);
+		set_load_state('READY');
+	}
 
-		const seed = seeded_tracks[Math.floor(Math.random() * seeded_tracks.length)];
+	async function play_snippet(track: Track) {
+		const generation = ++play_generation.current;
+		set_preview_uid(null);
+		GLOBALS.global_var.kill_audioplayer();
+		if (!await setup_track_player() || generation !== play_generation.current) return;
+		EverythingPlayer.reset();
+		EverythingPlayer.add(illusive_track_to_track_player_track(track));
+		await EverythingPlayer.skip(0, snippet_start(track));
+		if (generation !== play_generation.current) return;
+		EverythingPlayer.play();
+		set_preview_uid(track.uid);
+	}
 
-		let mix_tracks: Track[] = [];
-		try {
-			if (!is_empty(seed.youtube_id)) {
-				const result = await get_youtube_music_track_mix(seed.youtube_id!);
-				if ('tracks' in result) mix_tracks = result.tracks;
-			} else if (!is_empty(seed.soundcloud_id)) {
-				const result = await get_soundcloud_track_mix(String(seed.soundcloud_id!));
-				if ('tracks' in result) mix_tracks = result.tracks;
-			}
-		} catch (_) {}
-
-		// Build owned-ID sets for all services
-		const owned_youtube_ids = new Set(GLOBALS.global_var.sql_tracks.map(t => t.youtube_id).filter(Boolean) as string[]);
-		const owned_sc_ids = new Set(GLOBALS.global_var.sql_tracks.map(t => t.soundcloud_id).filter(v => v !== undefined));
-		const owned_sp_ids = new Set(GLOBALS.global_var.sql_tracks.map(t => t.spotify_id).filter(Boolean) as string[]);
-
-		const filtered = mix_tracks.filter((t) => {
-			if (!is_empty(t.youtube_id) && owned_youtube_ids.has(t.youtube_id!)) return false;
-			if (t.soundcloud_id !== undefined && owned_sc_ids.has(t.soundcloud_id)) return false;
-			if (!is_empty(t.spotify_id) && owned_sp_ids.has(t.spotify_id!)) return false;
-			return true;
-		});
-
-		set_recommendations(filtered);
-		set_loading(false);
+	function toggle_preview(track: Track) {
+		if (preview_uid !== track.uid) {
+			play_snippet(track).catch(catch_log);
+			return;
+		}
+		if (preview_state === State.Playing) {
+			EverythingPlayer.pause();
+			return;
+		}
+		const { position } = EverythingPlayer.getProgress();
+		if (position >= snippet_start(track) + SNIPPET_SECONDS) EverythingPlayer.seekTo(snippet_start(track));
+		EverythingPlayer.play();
 	}
 
 	async function animate_card_off(direction: 1 | -1): Promise<void> {
@@ -195,101 +218,96 @@ export default function ExtraSamplesScreen() {
 	}
 
 	async function do_swipe(direction: 'add' | 'skip') {
-		if (is_swiping.current) return;
+		if (is_swiping.current || current_track === undefined) return;
 		is_swiping.current = true;
-
-		const track = recommendations[current_index];
+		const track = current_track;
 
 		await animate_card_off(direction === 'add' ? 1 : -1);
 
 		if (direction === 'add') {
-			await SQLTracks.insert_track(track);
-			Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(catch_log);
-			show_toast('Added to library!');
-			GLOBALS.global_var.bottom_alert(`Added "${track.title}"`, 'GOOD');
+			const inserted = await SQLTracks.insert_track(track);
+			if (inserted) {
+				Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(catch_log);
+				GLOBALS.global_var.bottom_alert(`Added "${track.title}"`, 'GOOD');
+			}
+		} else {
+			skipped_ids.add(track.uid);
 		}
 
 		translate_x.value = 0;
 		translate_y.value = 0;
-
-		const next_idx = current_index + 1;
-		if (next_idx >= recommendations.length) {
-			set_recommendations([]);
-		} else {
-			set_current_index(next_idx);
-		}
-
+		set_current_index(index => index + 1);
 		is_swiping.current = false;
 	}
 
 	swipe.current = do_swipe;
 
-	function show_toast(msg: string) {
-		set_toast(msg);
-		if (toast_timer.current) clearTimeout(toast_timer.current);
-		toast_timer.current = setTimeout(() => set_toast(null), 1500);
-	}
-
-	async function toggle_preview(track: Track) {
-		if (is_previewing) {
-			EverythingPlayer.pause();
-			set_is_previewing(false);
-			return;
-		}
-		set_is_previewing(true);
-		try {
-			await setup_track_player();
-			EverythingPlayer.reset();
-			clear_player_queue();
-			const tp_track = await illusive_track_to_track_player_track(track);
-			if (tp_track === 'skip') {
-				GLOBALS.global_var.bottom_alert('Couldn\'t preview track', 'WARN');
-				set_is_previewing(false);
-				return;
-			}
-			EverythingPlayer.add(tp_track);
-			EverythingPlayer.play();
-			// Seek to 30% for a representative snippet
-			if (track.duration > 60) {
-				setTimeout(async () => {
-					EverythingPlayer.seekTo(track.duration * 0.3);
-				}, 800);
-			}
-		} catch (_) {
-			set_is_previewing(false);
-		}
-	}
-
-	if (loading || recommendations.length === 0) {
+	if (!logged_in) {
 		return (
 			<View style={{ backgroundColor: colors.background, flex: 1 }}>
-				<EmptyState loading={loading} on_retry={load_recommendations} />
+				<CenteredMessage
+					icon="person-circle-outline"
+					title="Sign in for Samples"
+					body="Samples picks new music for you from your Illusi listening history."
+					action="Sign In"
+					on_action={() => router.navigate('/extras/login')}
+				/>
 			</View>
 		);
 	}
 
-	const current_track = recommendations[current_index];
-	const next_track = recommendations[current_index + 1];
-	const artwork = current_track?.playback?.artwork ?? current_track?.artwork_url;
-	const is_playing_preview = is_previewing && preview_state === State.Playing;
+	if (load_state === 'LOADING') {
+		return (
+			<View style={{ backgroundColor: colors.background, flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+				<ActivityIndicator size="large" color={colors.primary} />
+				<Text style={{ color: colors.subtext, marginTop: 16, fontSize: 14 }}>Finding music for you…</Text>
+			</View>
+		);
+	}
+
+	if (load_state === 'ERROR') {
+		return (
+			<View style={{ backgroundColor: colors.background, flex: 1 }}>
+				<CenteredMessage icon="cloud-offline-outline" title="Couldn't reach Illusi" body="Check your connection and try again." action="Retry" on_action={load_picks} />
+			</View>
+		);
+	}
+
+	if (current_track === undefined) {
+		return (
+			<View style={{ backgroundColor: colors.background, flex: 1 }}>
+				<CenteredMessage
+					icon="color-wand-outline"
+					title="You're all caught up"
+					body="New picks show up as you listen. Check back tomorrow for a fresh batch."
+					action="Refresh"
+					on_action={load_picks}
+				/>
+			</View>
+		);
+	}
+
+	const next_track = picks[current_index + 1] as Track | undefined;
+	const is_active_preview = preview_uid === current_track.uid;
+	const is_playing_preview = is_active_preview && preview_state === State.Playing;
+	const is_buffering = !is_active_preview || preview_state === State.Buffering || preview_state === State.Loading;
 
 	return (
 		<View style={{ backgroundColor: colors.background, flex: 1 }}>
-			{/* Tint overlays */}
-			<Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#22aa44' }, add_overlay_style]} />
-			<Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#cc2222' }, skip_overlay_style]} />
+			<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#22aa44' }, add_overlay_style]} />
+			<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#cc2222' }, skip_overlay_style]} />
 
-			{/* Card stack */}
-			<View style={{ flex: 1, paddingTop: 20 }}>
-				{/* Next card (behind) */}
+			<Text style={styles.counter}>{`${current_index + 1} / ${picks.length}`}</Text>
+
+			<View style={{ flex: 1, paddingTop: 12 }}>
 				{next_track && (
 					<View
-						style={{ position: 'absolute', top: 20, left: 0, right: 0, alignItems: 'center', transform: [{ scale: 0.90 }], opacity: 0.25 }}
+						style={{ position: 'absolute', top: 12, left: 0, right: 0, alignItems: 'center', transform: [{ scale: 0.90 }], opacity: 0.25 }}
 						pointerEvents="none"
 					>
 						<View style={styles.card_inner}>
 							<IImage
-								source={next_track.playback?.artwork ?? next_track.artwork_url}
+								source={next_track.artwork_url}
 								width={screen_width - 60}
 								style={{ borderRadius: 16, height: screen_width - 60, maxWidth: screen_width - 60 }}
 							/>
@@ -297,13 +315,12 @@ export default function ExtraSamplesScreen() {
 					</View>
 				)}
 
-				{/* Current card */}
 				<GestureDetector gesture={swipe_gesture}>
 					<Animated.View style={[card_style, { alignItems: 'center' }]}>
 						<View style={styles.card_inner}>
 							<View style={styles.artwork_shadow}>
 								<IImage
-									source={artwork}
+									source={current_track.artwork_url}
 									width={screen_width - 60}
 									style={{ borderRadius: 16, height: screen_width - 60, maxWidth: screen_width - 60 }}
 								/>
@@ -321,35 +338,28 @@ export default function ExtraSamplesScreen() {
 								<Text numberOfLines={1} style={{ color: colors.subtext, fontSize: 15, marginTop: 3 }}>
 									{artist_string(current_track)}
 								</Text>
-								<ServiceChip track={current_track} />
+								{current_track.album?.name
+									? <Text numberOfLines={1} style={{ color: colors.subtext, fontSize: 13, marginTop: 2, opacity: 0.8 }}>{current_track.album.name}</Text>
+									: null}
+								<SnippetProgress track={current_track} active={is_active_preview} />
 							</View>
 						</View>
 					</Animated.View>
 				</GestureDetector>
 			</View>
 
-			{/* Toast */}
-			{toast !== null && (
-				<View style={styles.toast}>
-					<Text style={{ color: '#fff', fontSize: 14, fontWeight: '600' }}>{toast}</Text>
-				</View>
-			)}
-
-			{/* Button row */}
 			<View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 24, paddingBottom: 48, paddingTop: 12 }}>
-				<TouchableOpacity onPress={() => do_swipe('skip')} disabled={is_swiping.current}>
+				<TouchableOpacity onPress={async () => await do_swipe('skip')}>
 					<Ionicons name="close-circle" size={60} color={colors.red} />
 				</TouchableOpacity>
 
-				<TouchableOpacity onPress={() => toggle_preview(current_track)}>
-					<Ionicons
-						name={is_playing_preview ? 'pause-circle' : 'play-circle'}
-						size={60}
-						color={colors.primary}
-					/>
+				<TouchableOpacity onPress={() => toggle_preview(current_track)} style={styles.preview_btn}>
+					{is_buffering && !is_playing_preview
+						? <ActivityIndicator size="large" color={colors.primary} />
+						: <Ionicons name={is_playing_preview ? 'pause-circle' : 'play-circle'} size={60} color={colors.primary} />}
 				</TouchableOpacity>
 
-				<TouchableOpacity onPress={() => do_swipe('add')} disabled={is_swiping.current}>
+				<TouchableOpacity onPress={async () => await do_swipe('add')}>
 					<Ionicons name="heart-circle" size={60} color={colors.green} />
 				</TouchableOpacity>
 			</View>
@@ -357,7 +367,7 @@ export default function ExtraSamplesScreen() {
 	);
 }
 
-const theme_styles = (_colors: Prefs.Theme['colors']) => StyleSheet.create({
+const theme_styles = (colors: Prefs.Theme['colors']) => StyleSheet.create({
 	card_inner: {
 		width: '100%',
 		paddingHorizontal: 30
@@ -370,13 +380,16 @@ const theme_styles = (_colors: Prefs.Theme['colors']) => StyleSheet.create({
 		shadowRadius: 10,
 		elevation: 6
 	},
-	toast: {
-		position: 'absolute',
-		bottom: 120,
-		alignSelf: 'center',
-		backgroundColor: '#000000BB',
-		paddingHorizontal: 20,
-		paddingVertical: 10,
-		borderRadius: 20
+	counter: {
+		color: colors.subtext,
+		fontSize: 13,
+		textAlign: 'center',
+		marginTop: 12
+	},
+	preview_btn: {
+		width: 60,
+		height: 60,
+		justifyContent: 'center',
+		alignItems: 'center'
 	}
 });
