@@ -2,7 +2,7 @@ import ModalHeader from '@components/ModalHeader';
 import TrackComponentBase from '@components/TrackComponentBase';
 import { Ionicons } from '@expo/vector-icons';
 import usePTheme from '@hooks/usePTheme';
-import { active_track_index, player_queue_tracks, remove_from_player_queue } from '@utils/player_queue';
+import { active_track_index, delete_track_from_player_queue, queue_tracks } from '@illusive/track_player_service';
 import type { Track } from '@illusive/types';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
@@ -32,14 +32,14 @@ export default function AudioPlayerQueue() {
 	function updated_queue_items() {
 		const current_track_index = active_track_index();
 		if (current_track_index === undefined) return;
-		set_queue_data(player_queue_tracks().slice(current_track_index));
+		set_queue_data(queue_tracks().slice(current_track_index));
 	}
 
 	async function remove_track_from_queue(item: Track) {
 		Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid).catch(catch_log);
 		const active_index = active_track_index();
 		if (active_index === undefined) return;
-		await remove_from_player_queue(item, active_index);
+		await delete_track_from_player_queue(item, active_index);
 		updated_queue_items();
 	}
 

@@ -17,7 +17,7 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import { router } from 'expo-router';
 import { fs } from '@native/fs/fs';
 import { Lyrics } from '@illusive/lyrics';
-import { active_track } from '@utils/player_queue';
+import { active_track } from '@illusive/track_player_service';
 import { read_plain_lyrics } from '@utils/track_lyrics';
 import { catch_log } from '@common/utils/error_util';
 

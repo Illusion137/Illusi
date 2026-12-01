@@ -9,8 +9,7 @@ import { Event, useTrackPlayerEvents } from 'react-native-everything-player';
 import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import usePTheme from '@hooks/usePTheme';
-import { subscribe_track_player_queue_modified } from '@illusive/track_player_service';
-import { active_track_index, player_queue_tracks, remove_from_player_queue } from '@utils/player_queue';
+import { active_track_index, delete_track_from_player_queue, queue_tracks, subscribe_track_player_queue_modified } from '@illusive/track_player_service';
 import { artist_string, duration_to_string } from '@illusive/illusive_utils';
 import type { Track } from '@illusive/types';
 import TrackComponentBase from '@components/TrackComponentBase';
@@ -109,7 +108,7 @@ const QueueHandle = memo<{ gestures: QueueHandleGestures }>(function QueueHandle
 	function update_queue() {
 		const idx = active_track_index();
 		if (idx === undefined) return;
-		set_queue(player_queue_tracks().slice(idx));
+		set_queue(queue_tracks().slice(idx));
 	}
 
 	useEffect(() => {
@@ -119,7 +118,7 @@ const QueueHandle = memo<{ gestures: QueueHandleGestures }>(function QueueHandle
 	}, []);
 
 	useTrackPlayerEvents([Event.PlaybackActiveTrackChanged], (event) => {
-		if (event.index !== undefined) set_queue(player_queue_tracks().slice(event.index));
+		if (event.index !== undefined) set_queue(queue_tracks().slice(event.index));
 	});
 
 	// Fixed height + translateY instead of animating `height`: a height change
@@ -137,7 +136,7 @@ const QueueHandle = memo<{ gestures: QueueHandleGestures }>(function QueueHandle
 		Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid).catch(catch_log);
 		const active_index = active_track_index();
 		if (active_index === undefined) return;
-		await remove_from_player_queue(item, active_index);
+		await delete_track_from_player_queue(item, active_index);
 		update_queue();
 	}, []);
 

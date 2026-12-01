@@ -2,7 +2,7 @@ import { is_empty } from '@common/utils/util';
 import type { Track } from '@illusive/types';
 import type { ParsedLyrics } from '@origin/illusi/types';
 import { Lyrics } from '@illusive/lyrics';
-import { player_queue_tracks } from '@utils/player_queue';
+import { queue_tracks } from '@illusive/track_player_service';
 import { read_parsed_lyrics } from '@utils/track_lyrics';
 
 // null = confirmed no lyrics for this track; ParsedLyrics = loaded; absent = not loaded yet.
@@ -106,7 +106,7 @@ export function preload_lyrics(track: Track | undefined) {
 // so this reads the current neighbours each time it's called.
 export function preload_neighbor_lyrics(current_track: Track | undefined) {
 	if (!current_track) return;
-	const tracks = player_queue_tracks();
+	const tracks = queue_tracks();
 	const idx = tracks.findIndex(track => track.uid === current_track.uid);
 	if (idx === -1) return;
 	preload_lyrics(tracks[idx - 1]);

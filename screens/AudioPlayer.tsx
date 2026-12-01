@@ -15,8 +15,9 @@ import { GLOBALS } from '@illusive/globals';
 import type * as IllusiveType from '@illusive/types';
 import { Prefs } from '@illusive/prefs';
 import { is_empty, shuffle_array } from '@common/utils/util';
-import { get_metadata_update_threshold, get_restart_threshold, save_past_queue, setup_track_player, track_player_next, track_player_previous, watch_playback_duration } from '@illusive/track_player_service';
-import { active_track_index, player_queue_track, player_queue_tracks, refresh_player_queue_tracks, skip_to_next_resolved, start_player_queue } from '@utils/player_queue';
+import { active_track_index, get_metadata_update_threshold, get_restart_threshold, new_queue, queue_track, queue_tracks, setup_track_player, track_player_next, track_player_previous, watch_playback_duration } from '@illusive/track_player_service';
+import { shareplay_active } from '@illusive/shareplay';
+import { useSharePlayGuest } from '@hooks/useSharePlay';
 import { has_synced_lyrics } from '@utils/track_lyrics';
 import { alert_error } from '@illusive/illusi/src/alert';
 import { artist_string, track_exists } from '@illusive/illusive_utils';
@@ -90,9 +91,10 @@ function usePlaybackPlaying() {
 interface PlayPauseButtonProps {
 	variant: 'mini' | 'big';
 	primary_color: string;
+	disabled?: boolean;
 }
 
-const PlayPauseButton = memo(function PlayPauseButton({ variant, primary_color }: PlayPauseButtonProps) {
+const PlayPauseButton = memo(function PlayPauseButton({ variant, primary_color, disabled }: PlayPauseButtonProps) {
 	const [is_playing, set_is_playing] = usePlaybackPlaying();
 	const toggle = useCallback(() => {
 		try {
@@ -107,13 +109,13 @@ const PlayPauseButton = memo(function PlayPauseButton({ variant, primary_color }
 
 	if (variant === 'mini') {
 		return (
-			<TouchableOpacity hitSlop={{ left: 20, top: 20, bottom: 20, right: 20 }} style={{ top: 0, right: 20 }} onPress={toggle}>
+			<TouchableOpacity hitSlop={{ left: 20, top: 20, bottom: 20, right: 20 }} style={{ top: 0, right: 20, opacity: disabled ? 0.4 : 1 }} disabled={disabled} onPress={toggle}>
 				<Ionicons name={is_playing ? 'pause-circle-sharp' : 'play-circle-sharp'} size={30} color={primary_color} />
 			</TouchableOpacity>
 		);
 	}
 	return (
-		<TouchableOpacity onPress={toggle}>
+		<TouchableOpacity style={{ opacity: disabled ? 0.4 : 1 }} disabled={disabled} onPress={toggle}>
 			<Ionicons name={is_playing ? 'pause' : 'play'} size={60} color={primary_color} />
 		</TouchableOpacity>
 	);
@@ -274,6 +276,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 		}
 	);
 
+	const shareplay_locked = useSharePlayGuest();
 	const seek_progress = useSharedValue(0);
 	const is_seeking = useSharedValue(false);
 
@@ -282,6 +285,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 	}, []);
 
 	const pan_seek = usePanGesture({
+		enabled: !shareplay_locked,
 		activeOffsetX: [-3, 3],
 		failOffsetY: [-20, 20],
 		onActivate: (e) => {
@@ -301,6 +305,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 	});
 
 	const tap_seek = useTapGesture({
+		enabled: !shareplay_locked,
 		maxDuration: 250,
 		onDeactivate: (e) => {
 			const ratio = Math.max(0, Math.min(e.x / seekbar_width, 1));
@@ -336,21 +341,10 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 		} catch {}
 		if (!Prefs.get_pref('play_without_popup') || !has_active_track) show_sheet();
 		const is_setup = await setup_track_player();
-		EverythingPlayer.reset();
+		if (!is_setup || shareplay_active()) return;
 		EverythingPlayer.setRate(1.0);
-		let track_misses_skipped = 0;
-		if (is_setup && EverythingPlayer.getQueue().length <= 0) {
-			const tracks = tracks_input.map((track) => {
-				const with_playback = track.playback === undefined ? SQLTracks.add_playback_saved_data_to_track(track) : track;
-				with_playback.playback!.successful = false;
-				with_playback.playback!.added = false;
-				return with_playback;
-			});
-			track_misses_skipped = await start_player_queue(tracks);
-		}
-		EverythingPlayer.play();
-		save_past_queue().catch(catch_log);
-		Sentry.addBreadcrumb({ message: 'AudioPlayer: setup done', category: 'audio', level: 'info', data: { elapsed_ms: Date.now() - setup_t0, track_misses_skipped } });
+		new_queue(tracks_input.map(track => (track.playback === undefined ? SQLTracks.add_playback_saved_data_to_track(track) : track)));
+		Sentry.addBreadcrumb({ message: 'AudioPlayer: setup done', category: 'audio', level: 'info', data: { elapsed_ms: Date.now() - setup_t0 } });
 	}
 
 	useEffect(() => {
@@ -390,9 +384,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 			const refreshed_track = refresh_map.get(track.uid);
 			return refreshed_track ? { ...refreshed_track, playback: track.playback ?? refreshed_track.playback } : track;
 		};
-		refresh_player_queue_tracks(refresh);
-		const index = active_track_index();
-		const active = player_queue_track(index);
+		const active = queue_track(active_track_index());
 		if (active === undefined) return;
 		const refreshed = refresh(active);
 		set_playing_track(refreshed);
@@ -411,8 +403,8 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 		track_player_previous().catch(catch_log);
 	}, []);
 
-	const handle_next = useCallback(async () => {
-		if (await skip_to_next_resolved()) await track_player_next();
+	const handle_next = useCallback(() => {
+		track_player_next().catch(catch_log);
 	}, []);
 
 	function toggle_panel() {
@@ -424,7 +416,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 		if (!is_seeking.value) {
 			seek_progress.value = event.position / (metadata_duration_ref.current || 1);
 		}
-		const progress_track = player_queue_track(event.track);
+		const progress_track = queue_track(event.track);
 		if (progress_track !== undefined && is_empty(metadata_duration_ref.current) && !is_empty(event.duration)) {
 			progress_track.duration = event.duration ?? 0;
 			set_player_state_metadata({
@@ -441,7 +433,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 	useTrackPlayerEvents([Event.PlaybackActiveTrackChanged], (event) => {
 		if (event.index === undefined) return;
 		open_lyrics_token.current++; // cancel any in-flight open_lyrics fetch for the old track
-		const active_track = player_queue_track(event.index);
+		const active_track = queue_track(event.index);
 		if (active_track === undefined) return;
 		set_playing_track(active_track);
 		set_does_track_exist(track_exists(active_track, GLOBALS.global_var.sql_tracks));
@@ -458,7 +450,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 			message: 'AudioPlayer: track changed',
 			category: 'audio',
 			level: 'info',
-			data: { index: event.index, title: active_track?.title?.slice(0, 60), has_lyrics: !is_empty(active_track?.lyrics_uri), queue_remaining: player_queue_tracks().length - event.index }
+			data: { index: event.index, title: active_track?.title?.slice(0, 60), has_lyrics: !is_empty(active_track?.lyrics_uri), queue_remaining: queue_tracks().length - event.index }
 		});
 	});
 
@@ -473,7 +465,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 		Sentry.setTag('lyrics_open', 'true');
 		const token = ++open_lyrics_token.current;
 		set_lyrics_loading_state('LOADING');
-		const track = player_queue_track(active_track_index());
+		const track = queue_track(active_track_index());
 		if (token !== open_lyrics_token.current || track === undefined) return;
 		if (track.lyrics_uri && !is_empty(track.lyrics_uri)) {
 			set_lyrics_loading_state('DOWNLOADED');
@@ -578,7 +570,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 						</View>
 					)
 						: null}
-					{!panel_state_visible ? <PlayPauseButton variant="mini" primary_color={colors.primary} /> : null}
+					{!panel_state_visible ? <PlayPauseButton variant="mini" primary_color={colors.primary} disabled={shareplay_locked} /> : null}
 				</View>
 				<Animated.View pointerEvents={panel_state_visible ? 'auto' : 'none'} style={[{ flex: 1, justifyContent: 'flex-end' }, panel_content_style]}>
 					{/* Transparent context menu covering the artwork square */}
@@ -718,7 +710,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 					{/* PLAY CONTROLS ---------------------------------------------------- */}
 					<View style={{ marginBottom: 60 }}>
 						<View style={styles.playbackcontainer}>
-							<TouchableOpacity>
+							<TouchableOpacity disabled={shareplay_locked} style={{ opacity: shareplay_locked ? 0.4 : 1, pointerEvents: shareplay_locked ? 'none' : 'auto' }}>
 								<ContextMenuButton menuConfig={playback_menu_config} onPressMenuItem={on_press_playback_menu}>
 									<View style={styles.round_btn}>
 										<Ionicons name="shuffle" size={24} color={colors.primary} style={{ left: -4, top: -3 }} />
@@ -728,11 +720,11 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 									</View>
 								</ContextMenuButton>
 							</TouchableOpacity>
-							<TouchableOpacity onPress={handle_prev}>
+							<TouchableOpacity style={{ opacity: shareplay_locked ? 0.4 : 1 }} disabled={shareplay_locked} onPress={handle_prev}>
 								<Ionicons name="play-back" size={36} color={colors.primary} />
 							</TouchableOpacity>
-							<PlayPauseButton variant="big" primary_color={colors.primary} />
-							<TouchableOpacity onPress={handle_next}>
+							<PlayPauseButton variant="big" primary_color={colors.primary} disabled={shareplay_locked} />
+							<TouchableOpacity style={{ opacity: shareplay_locked ? 0.4 : 1 }} disabled={shareplay_locked} onPress={handle_next}>
 								<Ionicons name="play-forward" size={36} color={colors.primary} />
 							</TouchableOpacity>
 							<TouchableOpacity>

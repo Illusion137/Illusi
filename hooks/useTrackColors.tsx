@@ -14,6 +14,17 @@ interface TrackColors {
 		detail: string;
 	};
 }
+export function track_color_source(track: Track | undefined): string | undefined {
+	if (!track) return undefined;
+	if (!is_empty(track.thumbnail_uri)) {
+		return track.thumbnail_uri!.includes(track.uid) ? SQLfs.thumbnail_directory(track.thumbnail_uri!) : SQLfs.custom_thumbnail_directory(track.thumbnail_uri!);
+	}
+	const artwork = track.playback?.artwork;
+	if (typeof artwork === 'string') return artwork;
+	if (artwork && typeof artwork === 'object') return artwork.uri;
+	return undefined; // numeric placeholder icon — nothing real to sample
+}
+
 export default function useTrackColors(track: Track | undefined): TrackColors {
 	const { colors } = usePTheme();
 	const base_colors = {
@@ -24,19 +35,7 @@ export default function useTrackColors(track: Track | undefined): TrackColors {
 	};
 	const [track_colors, set_track_colors] = useState<TrackColors>({ track_colors: base_colors });
 
-	// Prefer a downloaded / custom local thumbnail. Imported tracks resolve playback.artwork
-	// to a generic placeholder icon, so sampling that gives nothing — but if a thumbnail was
-	// downloaded we can still pull colours from the local file.
-	const raw_artwork = useMemo(() => {
-		if (!track) return undefined;
-		if (!is_empty(track.thumbnail_uri)) {
-			return track.thumbnail_uri!.includes(track.uid) ? SQLfs.thumbnail_directory(track.thumbnail_uri!) : SQLfs.custom_thumbnail_directory(track.thumbnail_uri!);
-		}
-		const artwork = track.playback?.artwork;
-		if (typeof artwork === 'string') return artwork;
-		if (artwork && typeof artwork === 'object') return artwork.uri;
-		return undefined; // numeric placeholder icon — nothing real to sample
-	}, [track?.uid, track?.thumbnail_uri]);
+	const raw_artwork = useMemo(() => track_color_source(track), [track?.uid, track?.thumbnail_uri]);
 
 	const execute = useCallback(async () => {
 		if (!raw_artwork) return;

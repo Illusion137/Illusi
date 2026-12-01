@@ -33,11 +33,11 @@ export default (config: ConfigContext["config"]): ExpoConfig => ({
 	assetBundlePatterns: ["**/*"],
 	ios: {
 		bundleIdentifier: IS_DEV ? "com.illusion137.Illusi.dev" : "com.illusion137.Illusi",
-		// Required for Syncplay (MultipeerConnectivity) on iOS 14+. Without these the
+		// Required for SharePlay (MultipeerConnectivity) on iOS 14+. Without these the
 		// advertiser fails with NSNetServicesErrorDomain -72008 (missing config).
 		infoPlist: {
 			NSLocalNetworkUsageDescription: "Allow Illusi to find and sync playback with nearby devices.",
-			NSBonjourServices: ["_illusi-p2p._tcp", "_illusi-p2p._udp"]
+			NSBonjourServices: ["_ep-shareplay._tcp", "_ep-shareplay._udp"]
 		}
 		// "supportsTablet": false,
 		// "usesIcloudStorage": false,

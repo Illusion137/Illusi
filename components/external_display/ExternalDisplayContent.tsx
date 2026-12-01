@@ -1,11 +1,10 @@
 import { gen_uuid } from '@common/utils/util';
 import { SQLGlobal } from '@illusive/sql/sql_global';
-import { subscribe_track_player_queue_modified } from '@illusive/track_player_service';
+import { active_track, queue_track, subscribe_track_player_queue_modified } from '@illusive/track_player_service';
 import type { Track } from '@illusive/types';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Event, State, useTrackPlayerEvents } from 'react-native-everything-player';
-import { active_track, player_queue_track } from '@utils/player_queue';
 import { has_synced_lyrics } from '@utils/track_lyrics';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import ExternalSyncedLyrics from './ExternalSyncedLyrics';
@@ -71,7 +70,7 @@ export default function ExternalDisplayContent({ width, height }: ExternalDispla
 	}, []);
 
 	useTrackPlayerEvents([Event.PlaybackActiveTrackChanged], (event) => {
-		apply_track(player_queue_track(event.index));
+		apply_track(queue_track(event.index));
 	});
 	useTrackPlayerEvents([Event.PlaybackState], (event) => {
 		if (event.state === State.None || event.state === State.Stopped) apply_track(undefined);

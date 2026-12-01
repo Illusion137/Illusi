@@ -4,11 +4,12 @@ import * as Font from 'expo-font';
 import { Ionicons, MaterialIcons, Entypo, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import type { BottomAlertType, PlayingState, Track } from '@illusive/types';
 import { Prefs } from '@illusive/prefs';
-import { filter_play_tracks } from '@illusive/play';
-import { playback_service } from '@illusive/track_player_service';
+import { add_to_shareplay, filter_play_tracks } from '@illusive/play';
+import { active_track, playback_service } from '@illusive/track_player_service';
+import { shareplay_active } from '@illusive/shareplay';
 import BottomAlert from '@components/BottomAlert';
 import appConfig from 'app.config';
-import EverythingPlayer from 'react-native-everything-player';
+import EverythingPlayer, { SharePlay, SharePlayEvent, type SharePlaySnapshot } from 'react-native-everything-player';
 import { Image as ExpoImage } from 'expo-image';
 import type { ConfigContext } from 'expo/config';
 import { ThemeProvider } from 'expo-router/react-navigation';
@@ -18,6 +19,7 @@ import { gen_uuid, milliseconds_of } from '@common/utils/util';
 import AudioPlayer from '@screens/AudioPlayer';
 import ExternalDisplayHost from '@components/external_display/ExternalDisplayHost';
 import OTAUpdateIndicator from '@components/OTAUpdateIndicator';
+import SharePlayIndicator from '@components/SharePlayIndicator';
 import { GLOBALS } from '@illusive/globals';
 import { load_illusi_icons } from '@utils/load_illusi_icons';
 import * as Sentry from '@sentry/react-native';
@@ -129,6 +131,10 @@ export default Sentry.wrap(function App() {
 				milliseconds_of({ seconds: Prefs.get_pref('ignore_fat_finger_for_seconds') })
 			);
 		}
+		if (shareplay_active()) {
+			await add_to_shareplay(start_track);
+			return;
+		}
 		tracks = await filter_play_tracks(start_track, tracks, title, force_order);
 		if (tracks.length === 0) return;
 		set_playing_tracks(tracks);
@@ -207,6 +213,24 @@ export default Sentry.wrap(function App() {
 		};
 	}, []);
 	useEffect(() => {
+		let shown_current: string | undefined;
+		function show_shared_player(snapshot: SharePlaySnapshot) {
+			if (GLOBALS.global_var.is_playing || !shareplay_active() || snapshot.currentId === shown_current) return;
+			const track = active_track();
+			if (track === undefined) return;
+			shown_current = snapshot.currentId;
+			set_playing_tracks([track]);
+			set_playing_from(snapshot.host !== undefined ? `SharePlay · ${snapshot.host.name}` : 'SharePlay');
+			set_is_playing('LOADING');
+		}
+		const changed_subscription = SharePlay.addEventListener(SharePlayEvent.Changed, show_shared_player);
+		const ended_subscription = SharePlay.addEventListener(SharePlayEvent.Ended, () => GLOBALS.global_var.kill_audioplayer());
+		return () => {
+			changed_subscription.remove();
+			ended_subscription.remove();
+		};
+	}, []);
+	useEffect(() => {
 		if (is_loading) return;
 		const healthy_timer = setTimeout(() => {
 			mark_launch_success().catch(e => e);
@@ -249,6 +273,7 @@ export default Sentry.wrap(function App() {
 				{is_playing === 'ON' && <AudioPlayer tracks={playing_tracks} playing_from={playing_from} />}
 				{!is_loading ? <ExternalDisplayHost /> : null}
 				{!is_loading ? <OTAUpdateIndicator /> : null}
+				{!is_loading ? <SharePlayIndicator /> : null}
 				<BottomAlert type={bottom_alert.type} text={bottom_alert.text} uuid={bottom_alert.uuid} more_info={bottom_alert.more_info} />
 				<SafeAreaProvider>
 					<Stack>
