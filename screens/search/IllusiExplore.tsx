@@ -9,10 +9,10 @@ import HorizontalRowArtists from '@components/HorizontalRowArtists';
 import { get_unique_artists } from '@illusive/illusive_utils';
 import { Explore } from '@illusive/explore';
 import usePTheme from '@hooks/usePTheme';
-import { milliseconds_of } from '@common/utils/util';
 import HeaderWith from '@components/HeaderWith';
 import { SQLArtists } from '@illusive/sql/sql_artists';
 import IllusiRewindComponent from '@components/IllusiRewindComponent';
+import { rewind_window_open } from '@utils/rewind_stats';
 import { SharedRouter } from '@utils/shared_routes';
 import { LinearGradient } from 'expo-linear-gradient';
 import FullPlaylistList from '@components/FullPlaylistList';
@@ -30,12 +30,7 @@ function your_artists(): CompactArtist[] {
 	return SQLArtists.sort_compact_artists_by_most_played(get_unique_artists(GLOBALS.global_var.sql_tracks), GLOBALS.global_var.sql_tracks);
 }
 
-const rewind_date = new Date();
-rewind_date.setMonth(10);
-rewind_date.setDate(28);
-const rewind_date_ms = rewind_date.getTime();
-const time_till_rewind_time = Date.now() - rewind_date_ms;
-const should_show_rewind = time_till_rewind_time > 0 && Date.now() <= rewind_date_ms + milliseconds_of({ months: 1 });
+const should_show_rewind = rewind_window_open();
 export default function IllusiExplore() {
 	const { colors } = usePTheme();
 
