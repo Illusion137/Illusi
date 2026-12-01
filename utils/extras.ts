@@ -8,6 +8,7 @@ interface ExtraNavigationBtnBase {
 	title: string;
 	icon: keyof (typeof Ionicons)['glyphMap'] | 'NONE';
 	indev?: boolean;
+	requires_account?: boolean;
 }
 type ExtraNavigationBtn = (ExtraNavigationBtnBase & { href: Href }) | (ExtraNavigationBtnBase & { on_press: () => any });
 interface ExtraLayout {
@@ -26,10 +27,17 @@ export const extras_layout: () => ExtraLayout[] = () => [
 	{
 		buttons: [
 			{
+				title: 'SyncPlay',
+				href: '/extras/sync-play',
+				icon: 'sync-circle-outline',
+				indev: false
+			},
+			{
 				title: 'Samples',
 				href: '/extras/samples',
 				icon: 'color-wand-outline',
-				indev: true
+				indev: false,
+				requires_account: true
 			},
 			{
 				title: 'Keep Delete',

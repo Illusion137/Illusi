@@ -3,6 +3,7 @@ import { get_common_styles } from '@utils/common_styles';
 import { extras_layout, type CustomComponents } from '@utils/extras';
 import ExtrasSectionButton from './ExtrasSectionButton';
 import AccountButton from './AccountButton';
+import useIllusiAccount from '@hooks/useIllusiAccount';
 import { Text, View, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import SegmentedControl, { type NativeSegmentedControlIOSChangeEvent } from '@react-native-segmented-control/segmented-control';
@@ -42,6 +43,7 @@ function ExtrasCustomComponentRenderer(props: { component: CustomComponents }) {
 export default function ExtrasRenderer() {
 	const { colors } = usePTheme();
 	const common_styles = get_common_styles(colors);
+	const { logged_in } = useIllusiAccount();
 
 	return extras_layout().map((item, i) => (
 		<View key={item.description + String(i)}>
@@ -53,7 +55,18 @@ export default function ExtrasRenderer() {
 							item.buttons.map((btn, j) => (
 								<View key={btn.title + String(i)}>
 									{j !== 0 ? <View style={common_styles.line_short} /> : null}
-									<ExtrasSectionButton show_arrow={'href' in btn} text={btn.title} icon={btn.icon} indev={btn.indev} onPress={() => 'href' in btn ? router.navigate(btn.href) : btn.on_press()} />
+									<ExtrasSectionButton
+										show_arrow={'href' in btn}
+										text={btn.title}
+										icon={btn.icon}
+										indev={btn.indev}
+										locked={btn.requires_account && !logged_in}
+										onPress={() => {
+											if (btn.requires_account && !logged_in) router.navigate('/extras/login');
+											else if ('href' in btn) router.navigate(btn.href);
+											else btn.on_press();
+										}}
+									/>
 								</View>
 							))
 						}

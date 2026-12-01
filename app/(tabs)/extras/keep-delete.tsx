@@ -14,7 +14,6 @@ import { KeepDelete } from '@illusive/keep_delete';
 import TextTicker from 'react-native-text-ticker';
 import EverythingPlayer, { Event, State, useTrackPlayerEvents } from 'react-native-everything-player';
 import { illusive_track_to_track_player_track, setup_track_player } from '@illusive/track_player_service';
-import { clear_player_queue } from '@utils/player_queue';
 import { router } from 'expo-router';
 import { delete_track } from '@illusive/illusi/src/components/track';
 import { SQLTracks } from '@illusive/sql/sql_tracks';
@@ -165,17 +164,12 @@ export default function ExtraKeepDeleteScreen() {
 
 		const is_setup = await setup_track_player();
 		EverythingPlayer.reset();
-		clear_player_queue();
 		if (is_setup) {
 			if (track.playback) {
 				track.playback.successful = false;
 				track.playback.added = false;
 			}
-			const trackplayer_track = await illusive_track_to_track_player_track(playing_track.current);
-			if (trackplayer_track === 'skip') {
-				throw new Error('skip');
-			}
-			EverythingPlayer.add(trackplayer_track);
+			EverythingPlayer.add(illusive_track_to_track_player_track(playing_track.current));
 		}
 		EverythingPlayer.play();
 	}
