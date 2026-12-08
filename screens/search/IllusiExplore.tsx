@@ -71,13 +71,11 @@ export default function IllusiExplore() {
 	}, [artists]);
 
 	useEffect(() => {
-		(async function () {
-			set_forgotten_favorites(Explore.get_forgotten_favorites());
-			set_top_tracks(await Explore.get_top_tracks());
-			set_for_you_playlists(await Explore.get_recommended_playlists());
-			set_for_you_artists(shuffle_array(await Explore.get_recommended_artists()));
-			set_illusi_public_playlists(await Explore.get_illusi_public_playlists());
-		})().catch(catch_log);
+		set_forgotten_favorites(Explore.get_forgotten_favorites());
+		Explore.get_top_tracks().then(set_top_tracks).catch(catch_log);
+		Explore.get_recommended_playlists().then(set_for_you_playlists).catch(catch_log);
+		Explore.get_recommended_artists().then(artists => set_for_you_artists(shuffle_array(artists))).catch(catch_log);
+		Explore.get_illusi_public_playlists().then(set_illusi_public_playlists).catch(catch_log);
 	}, []);
 
 	return (
