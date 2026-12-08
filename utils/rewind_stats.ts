@@ -7,6 +7,10 @@ import { VIBES_AXES } from '@components/VibesRadar';
 
 const DAY_MS = 86_400_000;
 
+const REWIND_START_OVERRIDES: Record<number, Date> = {
+	2026: new Date(2026, 0, 26)
+};
+
 export const month_labels = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const weekday_labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -250,12 +254,14 @@ function build_personality(stats: Omit<RewindStats, 'personality'>): Personality
 export function get_rewind_stats(year: number): RewindStats {
 	const year_start = new Date(year, 0, 1);
 	const year_end = new Date(year + 1, 0, 1);
+	const rewind_start = REWIND_START_OVERRIDES[year] ?? year_start;
+	const start_day = day_of_year(rewind_start, year_start);
 	const days_in_year = Math.round((year_end.getTime() - year_start.getTime()) / DAY_MS);
 	const now = new Date();
-	const days_elapsed = now < year_end ? Math.min(days_in_year, day_of_year(now, year_start) + 1) : days_in_year;
+	const days_elapsed = Math.max(0, (now < year_end ? Math.min(days_in_year, day_of_year(now, year_start) + 1) : days_in_year) - start_day);
 
 	const tracks_by_uid = new Map(GLOBALS.global_var.sql_tracks.map(track => [track.uid, track]));
-	const plays = SQLTrackPlays.all_track_plays_sync({ date_start: year_start, date_end: year_end });
+	const plays = SQLTrackPlays.all_track_plays_sync({ date_start: rewind_start, date_end: year_end });
 
 	const track_plays = new Map<string, { plays: number; first_played: number }>();
 	const month_minutes = new Array<number>(12).fill(0);
@@ -275,7 +281,7 @@ export function get_rewind_stats(year: number): RewindStats {
 		const time = date.getTime();
 		if (Number.isNaN(time)) continue;
 		const day = day_of_year(date, year_start);
-		if (day < 0 || day >= days_in_year) continue;
+		if (day < start_day || day >= days_in_year) continue;
 
 		const minutes = (track.duration || 0) / 60;
 		total_plays++;
@@ -311,7 +317,7 @@ export function get_rewind_stats(year: number): RewindStats {
 	for (const ranked of ranked_tracks) {
 		total_minutes += ranked.minutes;
 		const added = ranked.track.meta?.added_date ? new Date(ranked.track.meta.added_date) : undefined;
-		if (added?.getFullYear() === year) new_tracks++;
+		if (added && added >= rewind_start && added < year_end) new_tracks++;
 
 		const seen_artists = new Set<string>();
 		for (const artist of ranked.track.artists ?? []) {
