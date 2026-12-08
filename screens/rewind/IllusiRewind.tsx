@@ -2,7 +2,7 @@ import IImage from '@components/IImage';
 import { artwork_color_uri, useRewindPalettes, type RewindPalette } from '@components/rewind/palette';
 import RewindBackground from '@components/rewind/RewindBackground';
 import { Body, Heading, Reveal, SlideContext, theme_styles as primitive_styles } from '@components/rewind/RewindPrimitives';
-import RewindShareCard from '@components/rewind/RewindShareCard';
+import RewindShareCard, { SHARE_CARD_RATIO } from '@components/rewind/RewindShareCard';
 import { ClockSlide, GenresSlide, HighlightsSlide, IntroSlide, JourneySlide, MinutesSlide, PersonalitySlide, SlideBody, StreakSlide, TopAlbumsSlide, TopArtistSlide, TopArtistsSlide, TopSongSlide, TopSongsSlide, VibesSlide, type SlideLayout } from '@components/rewind/RewindSlides';
 import { IoniconsTouchableOpacity } from '@components/TouchableIconOpacity';
 import { catch_log } from '@common/utils/error_util';
@@ -83,7 +83,7 @@ function RecapSlide(props: { stats: RewindStats; palette: RewindPalette; layout:
 	const base = primitive_styles(colors);
 	const card_ref = useRef<View>(null);
 	const [sharing, set_sharing] = useState(false);
-	const card_width = Math.min(props.layout.width - 40, (props.layout.height - props.layout.top_inset - props.layout.bottom_inset - 220) * 0.85);
+	const card_width = Math.min(props.layout.width - 40, (props.layout.height - props.layout.top_inset - props.layout.bottom_inset - 200) * SHARE_CARD_RATIO);
 
 	async function share() {
 		if (sharing) return;
