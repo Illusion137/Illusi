@@ -2,7 +2,7 @@ import { catch_log } from '@common/utils/error_util';
 import type { Track } from '@illusive/types';
 import type { Lyrics } from '@illusive/lyrics';
 import type { ParsedLyrics } from '@origin/illusi/types';
-import { get_cached_lyrics, get_cached_translation, load_lyrics, load_translation } from '@utils/lyrics_cache';
+import { get_cached_lyrics, get_cached_translation, load_lyrics, load_translation, subscribe_lyrics_invalidated } from '@utils/lyrics_cache';
 import { useEffect, useState } from 'react';
 import useWordSyncedLyrics from '@hooks/useWordSyncedLyrics';
 
@@ -13,6 +13,11 @@ function cached_display(track: Track): Lyrics.TranslatedLyrics | null | undefine
 /** undefined while loading, null when the track has none; translated lines arrive in a second update */
 export default function useTrackLyrics(track: Track | undefined, enabled = true): Lyrics.TranslatedLyrics | null | undefined {
 	const [lyrics, set_lyrics] = useState<Lyrics.TranslatedLyrics | null | undefined>(() => (enabled && track !== undefined ? cached_display(track) : null));
+	const [revision, set_revision] = useState(0);
+
+	useEffect(() => subscribe_lyrics_invalidated((uid) => {
+		if (uid === track?.uid) set_revision(r => r + 1);
+	}), [track?.uid]);
 
 	useEffect(() => {
 		if (!enabled || track === undefined) {
@@ -46,7 +51,7 @@ export default function useTrackLyrics(track: Track | undefined, enabled = true)
 		return () => {
 			cancelled = true;
 		};
-	}, [enabled, track?.uid, track?.lyrics_uri, track?.sync_status]);
+	}, [enabled, track?.uid, track?.lyrics_uri, track?.sync_status, revision]);
 
 	return useWordSyncedLyrics(track, lyrics);
 }
