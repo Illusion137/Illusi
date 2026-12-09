@@ -120,7 +120,7 @@ function draw_split_words(canvas: SkCanvas, vocals: LyricVocals, x: number, y: n
 		canvas.save();
 		canvas.translate(x + word.x, y + word.y - lift_px * ease_out(progress) * active);
 		if (swell > 0) {
-			const cx = word.glyph_w / 2;
+			const cx = word.pieces[0].glyph_w / 2;
 			const cy = paragraph.getHeight() / 2;
 			const scale = 1 + SWELL * swell;
 			canvas.translate(cx, cy);
@@ -129,7 +129,7 @@ function draw_split_words(canvas: SkCanvas, vocals: LyricVocals, x: number, y: n
 		}
 		if (glow_only) {
 			const sigma = vocals.font_size * GLOW_SIGMA;
-			canvas.saveLayer(layer_paint(GLOW_ALPHA * swell, sigma), bounds(0, 0, word.glyph_w, paragraph.getHeight(), sigma * 3));
+			canvas.saveLayer(layer_paint(GLOW_ALPHA * swell, sigma), bounds(0, 0, word.pieces[0].glyph_w, paragraph.getHeight(), sigma * 3));
 			paragraph.paint(canvas, 0, 0);
 			canvas.restore();
 		} else {
@@ -161,18 +161,21 @@ function draw_vocals(canvas: SkCanvas, vocals: LyricVocals, x: number, y: number
 	const paint = Skia.Paint();
 	const feather = vocals.font_size * FEATHER;
 	for (const word of vocals.words) {
-		const progress = word_progress(word, time_ms);
-		paint.setShader(null);
-		if (progress <= 0) {
-			paint.setColor(white(unsung));
-		} else if (progress >= 1) {
-			paint.setColor(white(lit));
-		} else {
-			const edge = x + word.glyph_x - feather + progress * (word.glyph_w + feather);
-			paint.setColor(white(1));
-			paint.setShader(Skia.Shader.MakeLinearGradient({ x: edge, y: 0 }, { x: edge + feather, y: 0 }, [white(lit), white(unsung)], null, TileMode.Clamp));
+		const word_done = word_progress(word, time_ms);
+		for (const piece of word.pieces) {
+			const progress = clamp01((word_done - piece.from) / Math.max(piece.to - piece.from, 1e-6));
+			paint.setShader(null);
+			if (progress <= 0) {
+				paint.setColor(white(unsung));
+			} else if (progress >= 1) {
+				paint.setColor(white(lit));
+			} else {
+				const edge = x + piece.glyph_x - feather + progress * (piece.glyph_w + feather);
+				paint.setColor(white(1));
+				paint.setShader(Skia.Shader.MakeLinearGradient({ x: edge, y: 0 }, { x: edge + feather, y: 0 }, [white(lit), white(unsung)], null, TileMode.Clamp));
+			}
+			canvas.drawRect(Skia.XYWHRect(x + piece.mask.x, y + piece.mask.y, piece.mask.w, piece.mask.h), paint);
 		}
-		canvas.drawRect(Skia.XYWHRect(x + word.mask.x, y + word.mask.y, word.mask.w, word.mask.h), paint);
 	}
 	canvas.restore();
 	canvas.restore();

@@ -33,14 +33,21 @@ export interface MaskRect {
 	w: number;
 	h: number;
 }
-export interface LyricWord {
-	begin_ms: number;
-	end_ms: number;
+export interface WordPiece {
 	/** Glyph extent on its row, relative to the vocals origin */
 	glyph_x: number;
 	glyph_w: number;
 	/** Non-overlapping region the sweep mask is drawn into */
 	mask: MaskRect;
+	/** Share of the word's progress this piece sweeps through */
+	from: number;
+	to: number;
+}
+export interface LyricWord {
+	begin_ms: number;
+	end_ms: number;
+	/** One per row; a word wraps when the paragraph breaks inside it (e.g. after a hyphen) */
+	pieces: WordPiece[];
 	/** Standalone paragraph so the word can lift and swell on its own; null when it wraps across rows */
 	paragraph: SkParagraph | null;
 	x: number;
@@ -145,7 +152,8 @@ function layout_vocals(source: Pick<LyricsLine, 'text' | 'segments' | 'end_ms'>,
 
 	const metrics = paragraph.getLineMetrics();
 	const bands = row_bands(metrics, height, font_size * 0.4);
-	const pending: (Omit<LyricWord, 'mask'> & { row: number; next_x?: number })[] = [];
+	type PendingPiece = Pick<WordPiece, 'glyph_x' | 'glyph_w'> & { row: number };
+	const pending: (Omit<LyricWord, 'pieces'> & { pieces: PendingPiece[] })[] = [];
 	let offset = 0;
 	for (let i = 0; i < segments.length; i++) {
 		const segment = segments[i];
@@ -155,47 +163,58 @@ function layout_vocals(source: Pick<LyricsLine, 'text' | 'segments' | 'end_ms'>,
 		if (end <= start) continue;
 		const rects = paragraph.getRectsForRange(start, end);
 		if (rects.length === 0) continue;
-		const first = rects[0];
-		const row = row_of(metrics, first.y + first.height / 2);
+		const pieces: PendingPiece[] = [];
+		for (const rect of rects) {
+			const row = row_of(metrics, rect.y + rect.height / 2);
+			const piece = pieces.find(candidate => candidate.row === row);
+			if (piece === undefined) {
+				pieces.push({ row, glyph_x: rect.x, glyph_w: rect.width });
+				continue;
+			}
+			const right = Math.max(piece.glyph_x + piece.glyph_w, rect.x + rect.width);
+			piece.glyph_x = Math.min(piece.glyph_x, rect.x);
+			piece.glyph_w = right - piece.glyph_x;
+		}
 		const end_ms = segment.end_ms ?? segments[i + 1]?.start_ms ?? source.end_ms ?? segment.start_ms + 300;
 		let word_paragraph: SkParagraph | null = null;
 		let x = 0;
 		let y = 0;
 		if (rects.length === 1) {
 			word_paragraph = make_paragraph(text.slice(start, end), font_size, TextAlign.Left, 100_000, style);
-			x = first.x;
-			y = metrics[row].baseline - word_paragraph.getLineMetrics()[0].baseline;
+			x = pieces[0].glyph_x;
+			y = metrics[pieces[0].row].baseline - word_paragraph.getLineMetrics()[0].baseline;
 		}
 		pending.push({
 			begin_ms: segment.start_ms,
 			end_ms: Math.max(end_ms, segment.start_ms + 1),
-			glyph_x: first.x,
-			glyph_w: rects.reduce((right, rect) => Math.max(right, rect.x + rect.width), 0) - first.x,
+			pieces,
 			paragraph: word_paragraph,
 			x,
 			y,
-			long: end_ms - segment.start_ms >= LONG_WORD_MS && end - start <= LONG_WORD_MAX_CHARS,
-			row
+			long: end_ms - segment.start_ms >= LONG_WORD_MS && end - start <= LONG_WORD_MAX_CHARS
 		});
 	}
 	const pad = font_size * 0.5;
-	const words: LyricWord[] = pending.map((word, i) => {
-		const prev = pending[i - 1]?.row === word.row ? pending[i - 1] : undefined;
-		const next = pending[i + 1]?.row === word.row ? pending[i + 1] : undefined;
-		const left = prev === undefined ? word.glyph_x - pad : (prev.glyph_x + prev.glyph_w + word.glyph_x) / 2;
-		const right = next === undefined ? word.glyph_x + word.glyph_w + pad : (word.glyph_x + word.glyph_w + next.glyph_x) / 2;
-		const band = bands[word.row];
-		return {
-			begin_ms: word.begin_ms,
-			end_ms: word.end_ms,
-			glyph_x: word.glyph_x,
-			glyph_w: word.glyph_w,
-			mask: { x: left, y: band.top, w: right - left, h: band.bottom - band.top },
-			paragraph: word.paragraph,
-			x: word.x,
-			y: word.y,
-			long: word.long
-		};
+	const row_pieces = pending.flatMap(word => word.pieces);
+	const masks = row_pieces.map((piece, i): MaskRect => {
+		const prev = row_pieces[i - 1]?.row === piece.row ? row_pieces[i - 1] : undefined;
+		const next = row_pieces[i + 1]?.row === piece.row ? row_pieces[i + 1] : undefined;
+		const left = prev === undefined ? piece.glyph_x - pad : (prev.glyph_x + prev.glyph_w + piece.glyph_x) / 2;
+		const right = next === undefined ? piece.glyph_x + piece.glyph_w + pad : (piece.glyph_x + piece.glyph_w + next.glyph_x) / 2;
+		const band = bands[piece.row];
+		return { x: left, y: band.top, w: right - left, h: band.bottom - band.top };
+	});
+	let mask_index = 0;
+	const words: LyricWord[] = pending.map((word) => {
+		const total = word.pieces.reduce((sum, piece) => sum + piece.glyph_w, 0);
+		let swept = 0;
+		const pieces = word.pieces.map((piece, i): WordPiece => {
+			const from = total > 0 ? swept / total : i / word.pieces.length;
+			swept += piece.glyph_w;
+			const to = total > 0 ? swept / total : (i + 1) / word.pieces.length;
+			return { glyph_x: piece.glyph_x, glyph_w: piece.glyph_w, mask: masks[mask_index++], from, to };
+		});
+		return { ...word, pieces };
 	});
 	return { paragraph, y: 0, height, font_size, words, split: words.every(word => word.paragraph !== null) };
 }
