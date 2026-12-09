@@ -6,6 +6,38 @@ PODS:
     - DGSwiftUtilities (~> 0.29)
   - DGSwiftUtilities (0.47.0)
   - DoubleConversion (1.1.6)
+  - EverythingPlayer (0.4.4):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - NitroModules
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-bridging
+    - React-callinvoker
+    - React-Core
+    - React-cxxstableapi
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - SwiftProtobuf (~> 1.35)
+    - Yoga
   - EXConstants (58.0.16):
     - ExpoModulesCore
   - EXJSONUtils (58.0.1)
@@ -2615,9 +2647,6 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - react-native-everything-player (1.0.5):
-    - NitroModules
-    - SwiftProtobuf (~> 1.27)
   - react-native-ios-context-menu (3.2.1):
     - boost
     - ContextMenuAuxiliaryPreview (~> 0.5)
@@ -4455,6 +4484,7 @@ PODS:
 DEPENDENCIES:
   - boost (from `../node_modules/react-native/third-party-podspecs/boost.podspec`)
   - DoubleConversion (from `../node_modules/react-native/third-party-podspecs/DoubleConversion.podspec`)
+  - EverythingPlayer (from `../node_modules/react-native-everything-player`)
   - EXConstants (from `../node_modules/expo-constants/ios`)
   - EXJSONUtils (from `../node_modules/expo-json-utils/ios`)
   - EXManifests (from `../node_modules/expo-manifests/ios`)
@@ -4548,7 +4578,6 @@ DEPENDENCIES:
   - react-native-carplay (from `../node_modules/react-native-carplay`)
   - "react-native-cookies (from `../node_modules/@react-native-community/cookies`)"
   - "react-native-document-picker (from `../node_modules/@react-native-documents/picker`)"
-  - react-native-everything-player (from `../node_modules/react-native-everything-player`)
   - react-native-ios-context-menu (from `../node_modules/react-native-ios-context-menu`)
   - react-native-ios-utilities (from `../node_modules/react-native-ios-utilities`)
   - react-native-mmkv (from `../node_modules/react-native-mmkv`)
@@ -4649,6 +4678,8 @@ EXTERNAL SOURCES:
     :podspec: "../node_modules/react-native/third-party-podspecs/boost.podspec"
   DoubleConversion:
     :podspec: "../node_modules/react-native/third-party-podspecs/DoubleConversion.podspec"
+  EverythingPlayer:
+    :path: "../node_modules/react-native-everything-player"
   EXConstants:
     :path: "../node_modules/expo-constants/ios"
   EXJSONUtils:
@@ -4834,8 +4865,6 @@ EXTERNAL SOURCES:
     :path: "../node_modules/@react-native-community/cookies"
   react-native-document-picker:
     :path: "../node_modules/@react-native-documents/picker"
-  react-native-everything-player:
-    :path: "../node_modules/react-native-everything-player"
   react-native-ios-context-menu:
     :path: "../node_modules/react-native-ios-context-menu"
   react-native-ios-utilities:
@@ -4985,6 +5014,7 @@ SPEC CHECKSUMS:
   ContextMenuAuxiliaryPreview: 20be0be795b783b68f8792732eed4bed9f202c1c
   DGSwiftUtilities: 567f8d5ee618f0b7afb185b17aa45ff356315a0f
   DoubleConversion: cb417026b2400c8f53ae97020b2be961b59470cb
+  EverythingPlayer: 34888f7092d1cf3e46db914ec39b00eb2a189345
   EXConstants: aeda76f4be923fc719522ae162dd0b8c6483f9cc
   EXJSONUtils: d59bf6b18639752631a81818559b2675a46f99e2
   EXManifests: b0b83ad894166f7e080b18814c5e73aed46e366e
@@ -5081,7 +5111,6 @@ SPEC CHECKSUMS:
   react-native-carplay: 8f388f6f73e5e0f73ed154ad8794371343ee20c0
   react-native-cookies: 66880334b9dd8b6d3e54871c5d724f65efca8cf6
   react-native-document-picker: 55ac67895291073bd9be6bc6e1e13beeb40daee9
-  react-native-everything-player: 625581119687f36a7d1a82b7a5e4dd5351fcb620
   react-native-ios-context-menu: d51d81d74a9a3507da61c051ce29f2b15db0af67
   react-native-ios-utilities: be9186d6cfee910f567e42184befe1cb444b8984
   react-native-mmkv: 537651c74c5caf053b2f80a44e5ff53d149871c9
