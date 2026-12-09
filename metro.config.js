@@ -13,6 +13,9 @@ config = {
 			if (moduleName === "react-native-carplay") {
 				return { filePath: require.resolve("react-native-carplay/lib/index.js"), type: "sourceFile" };
 			}
+			if (platform !== "web" && /\.(node|web|electron\w*)\.ts$/.test(moduleName) && /\/lib-origin\/roze\/native\//.test(context.originModulePath)) {
+				return { filePath: path.resolve(__dirname, "stubs/empty.ts"), type: "sourceFile" };
+			}
 			if (moduleName === "zlib") {
 				return { filePath: path.resolve(__dirname, "stubs/zlib.ts"), type: "sourceFile" };
 			}
