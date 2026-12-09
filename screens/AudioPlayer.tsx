@@ -9,6 +9,9 @@ import LyricsPlayer from '@screens/LyricsPlayer';
 import QueueHandle, { useQueueHandleGestures } from '@components/QueueHandle';
 import NavLink from '@components/NavLink';
 import IImage from '@components/IImage';
+import AnimatedArtworkVideo from '@components/AnimatedArtworkVideo';
+import type { ResolvedAnimatedArtwork } from '@illusive/animated_artwork';
+import useAnimatedArtwork from '@hooks/useAnimatedArtwork';
 import * as Sentry from '@sentry/react-native';
 import { Illusive } from '@illusive/illusive';
 import { GLOBALS } from '@illusive/globals';
@@ -19,6 +22,7 @@ import { active_track_index, get_metadata_update_threshold, get_restart_threshol
 import { shareplay_active } from '@illusive/shareplay';
 import { useSharePlayGuest } from '@hooks/useSharePlay';
 import { has_synced_lyrics } from '@utils/track_lyrics';
+import { refresh_server_lyrics } from '@utils/lyrics_cache';
 import { alert_error } from '@illusive/illusi/src/alert';
 import { artist_string, track_exists } from '@illusive/illusive_utils';
 import { ContextMenuButton, ContextMenuView } from '@components/ContextMenu';
@@ -166,7 +170,18 @@ const MiniProgressBar = memo(function MiniProgressBar({ seek_progress, primary_c
 	);
 });
 
-const PlayerBackdrop = memo(function PlayerBackdrop({ best_artwork, track_uid }: { best_artwork: IllusiveType.Artwork | undefined | null; track_uid: string }) {
+const PlayerBackdrop = memo(function PlayerBackdrop({
+	best_artwork,
+	animated_artwork,
+	track_uid
+}: {
+	best_artwork: IllusiveType.Artwork | undefined | null;
+	animated_artwork: ResolvedAnimatedArtwork | null;
+	track_uid: string;
+}) {
+	const tall = animated_artwork?.tall ?? null;
+	const square = animated_artwork?.square ?? null;
+
 	return (
 		<>
 			<View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: art_top_y, overflow: 'hidden' }}>
@@ -176,6 +191,7 @@ const PlayerBackdrop = memo(function PlayerBackdrop({ best_artwork, track_uid }:
 				<IImage source={best_artwork} recycling_key={track_uid} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: screen_w, maxWidth: screen_w, transform: [{ scaleY: -1 }] }} resizeMode="cover" />
 			</View>
 			<IImage source={best_artwork} recycling_key={track_uid} style={{ position: 'absolute', top: art_top_y, left: 0, right: 0, height: screen_w, maxWidth: screen_w }} resizeMode="cover" />
+			{!tall && square ? <AnimatedArtworkVideo file={square} style={{ position: 'absolute', top: art_top_y, left: 0, right: 0, height: screen_w }} /> : null}
 			<MaskedView
 				style={{ position: 'absolute', top: 0, left: 0, right: 0, height: art_top_y + 60 }}
 				maskElement={<LinearGradient colors={['black', 'black', 'transparent']} locations={[0, 0.65, 1]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ flex: 1 }} />}
@@ -192,6 +208,7 @@ const PlayerBackdrop = memo(function PlayerBackdrop({ best_artwork, track_uid }:
 				<IImage source={best_artwork} recycling_key={track_uid} blurRadius={30} style={{ position: 'absolute', top: 200, left: 0, right: 0, height: screen_w, maxWidth: screen_w, transform: [{ scaleY: -1 }] }} resizeMode="cover" />
 				<View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.35)' }]} />
 			</MaskedView>
+			{tall ? <AnimatedArtworkVideo file={tall} style={StyleSheet.absoluteFill} /> : null}
 			<LinearGradient colors={['rgba(0,0,0,0.75)', 'rgba(0,0,0,0.25)', 'transparent']} locations={[0, 0.55, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: art_top_y + 25 }} />
 			<LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.95)']} locations={[0, 0.45, 1]} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 320 }} />
 		</>
@@ -438,6 +455,14 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 		set_playing_track(active_track);
 		set_does_track_exist(track_exists(active_track, GLOBALS.global_var.sql_tracks));
 		set_lyrics_loading_state(!is_empty(active_track.lyrics_uri) ? 'DOWNLOADED' : 'NONE');
+		refresh_server_lyrics(active_track)
+			.then((fields) => {
+				if (fields === null) return;
+				Object.assign(active_track, fields);
+				set_playing_track(track => (track.uid === active_track.uid ? { ...track, ...fields } : track));
+				if (queue_track(active_track_index())?.uid === active_track.uid) set_lyrics_loading_state('DOWNLOADED');
+			})
+			.catch(catch_log);
 		// TODO investigate auto downloading n shit (FSCache results for a week)
 		// if (is_empty(GLOBALS.global_var.playing_tracks[event.index].lyrics_uri)) set_lyrics_overlay_visible(false);
 		set_player_state_metadata({ title: active_track?.title, artist: artist_string(active_track), duration: event.track?.duration ?? 0, artwork: active_track?.playback!.artwork, album: active_track?.album });
@@ -490,6 +515,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 		set_lyrics_overlay_visible(true);
 	}
 
+	const animated_artwork = useAnimatedArtwork(playing_track);
 	const [best_artwork, set_best_artwork] = useState<IllusiveType.Artwork | undefined | null>(() => (props.tracks[0] ? (props.tracks[0].playback?.artwork ?? Illusive.get_track_artwork(SQLfs.document_directory(''), props.tracks[0])) : undefined));
 	useEffect(() => {
 		let cancelled = false;
@@ -540,7 +566,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 			<>
 				{panel_state_visible ? (
 					<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, panel_content_style]}>
-						<PlayerBackdrop best_artwork={best_artwork} track_uid={playing_track.uid} />
+						<PlayerBackdrop best_artwork={best_artwork} animated_artwork={animated_artwork} track_uid={playing_track.uid} />
 						<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, lyrics_dim_style, { backgroundColor: 'rgba(0,0,0,0.6)' }]} />
 					</Animated.View>
 				)
