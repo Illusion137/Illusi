@@ -1,4 +1,4 @@
-import { LyricsAlign } from '@illusive/lyrics_align';
+import { LyricsAlign } from 'react-native-everything-player/lyrics';
 import type { Lyrics } from '@illusive/lyrics';
 import type { LyricsLine, LyricsSegment } from '@origin/illusi/types';
 import { FontWeight, Skia, TextAlign, type LineMetrics, type SkParagraph } from '@shopify/react-native-skia';
