@@ -10,7 +10,7 @@ import QueueHandle, { useQueueHandleGestures } from '@components/QueueHandle';
 import NavLink from '@components/NavLink';
 import IImage from '@components/IImage';
 import AnimatedArtworkVideo from '@components/AnimatedArtworkVideo';
-import type { ResolvedAnimatedArtwork } from '@illusive/animated_artwork';
+import { is_synced_animated_artwork, type ResolvedAnimatedArtwork, type ResolvedAnimatedArtworkFile } from '@illusive/animated_artwork';
 import useAnimatedArtwork from '@hooks/useAnimatedArtwork';
 import * as Sentry from '@sentry/react-native';
 import { Illusive } from '@illusive/illusive';
@@ -170,17 +170,27 @@ const MiniProgressBar = memo(function MiniProgressBar({ seek_progress, primary_c
 	);
 });
 
+// A track's own artwork can be any shape (a music video is 16:9): one that isn't about square is letterboxed, not cropped
+function square_fit(file: ResolvedAnimatedArtworkFile): 'cover' | 'contain' {
+	if (!file.width || !file.height) return 'cover';
+	const ratio = file.width / file.height;
+	return ratio > 0.9 && ratio < 1.1 ? 'cover' : 'contain';
+}
+
 const PlayerBackdrop = memo(function PlayerBackdrop({
 	best_artwork,
 	animated_artwork,
-	track_uid
+	track_uid,
+	track_duration
 }: {
 	best_artwork: IllusiveType.Artwork | undefined | null;
 	animated_artwork: ResolvedAnimatedArtwork | null;
 	track_uid: string;
+	track_duration: number | undefined;
 }) {
 	const tall = animated_artwork?.tall ?? null;
 	const square = animated_artwork?.square ?? null;
+	const sync = is_synced_animated_artwork(animated_artwork, track_duration);
 
 	return (
 		<>
@@ -191,7 +201,7 @@ const PlayerBackdrop = memo(function PlayerBackdrop({
 				<IImage source={best_artwork} recycling_key={track_uid} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: screen_w, maxWidth: screen_w, transform: [{ scaleY: -1 }] }} resizeMode="cover" />
 			</View>
 			<IImage source={best_artwork} recycling_key={track_uid} style={{ position: 'absolute', top: art_top_y, left: 0, right: 0, height: screen_w, maxWidth: screen_w }} resizeMode="cover" />
-			{!tall && square ? <AnimatedArtworkVideo file={square} style={{ position: 'absolute', top: art_top_y, left: 0, right: 0, height: screen_w }} /> : null}
+			{!tall && square ? <AnimatedArtworkVideo file={square} sync={sync} fit={square_fit(square)} style={{ position: 'absolute', top: art_top_y, left: 0, right: 0, height: screen_w }} /> : null}
 			<MaskedView
 				style={{ position: 'absolute', top: 0, left: 0, right: 0, height: art_top_y + 60 }}
 				maskElement={<LinearGradient colors={['black', 'black', 'transparent']} locations={[0, 0.65, 1]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ flex: 1 }} />}
@@ -208,7 +218,7 @@ const PlayerBackdrop = memo(function PlayerBackdrop({
 				<IImage source={best_artwork} recycling_key={track_uid} blurRadius={30} style={{ position: 'absolute', top: 200, left: 0, right: 0, height: screen_w, maxWidth: screen_w, transform: [{ scaleY: -1 }] }} resizeMode="cover" />
 				<View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.35)' }]} />
 			</MaskedView>
-			{tall ? <AnimatedArtworkVideo file={tall} style={StyleSheet.absoluteFill} /> : null}
+			{tall ? <AnimatedArtworkVideo file={tall} sync={sync} style={StyleSheet.absoluteFill} /> : null}
 			<LinearGradient colors={['rgba(0,0,0,0.75)', 'rgba(0,0,0,0.25)', 'transparent']} locations={[0, 0.55, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: art_top_y + 25 }} />
 			<LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.95)']} locations={[0, 0.45, 1]} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 320 }} />
 		</>
@@ -566,7 +576,7 @@ export default function AudioPlayer(props: { tracks: IllusiveType.Track[]; playi
 			<>
 				{panel_state_visible ? (
 					<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, panel_content_style]}>
-						<PlayerBackdrop best_artwork={best_artwork} animated_artwork={animated_artwork} track_uid={playing_track.uid} />
+						<PlayerBackdrop best_artwork={best_artwork} animated_artwork={animated_artwork} track_uid={playing_track.uid} track_duration={playing_track.duration} />
 						<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, lyrics_dim_style, { backgroundColor: 'rgba(0,0,0,0.6)' }]} />
 					</Animated.View>
 				)
