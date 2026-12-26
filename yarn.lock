@@ -9344,8 +9344,8 @@ react-native-elevation@^1.0.0:
   integrity sha512-BWIKcEYtzjRV6GpkX0Km5/w2E7fgIcywiQOT7JZTc5NSbv/YI9kpFinB9lRFsOoRVGmiqq/O3VfP/oH2clIiBA==
 
 "react-native-everything-player@https://github.com/Illusion137/everything-player":
-  version "0.5.4"
-  resolved "https://github.com/Illusion137/everything-player#fab5c9a9fffec28d4d25d50627808b5af3f68429"
+  version "0.5.6"
+  resolved "https://github.com/Illusion137/everything-player#1069519dfd966ed26424a20946faa3fa1a1a3cf2"
   dependencies:
     "@bufbuild/protobuf" "^2.16.0"
     shaka-player "^5.3.1"
