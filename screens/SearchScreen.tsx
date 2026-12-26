@@ -30,6 +30,27 @@ function EmptyList() {
 	);
 }
 
+/** Results from the next page that aren't already shown, after the ones that are */
+function append_unique<T>(shown: T[], more: T[], key: (item: T) => string): T[] {
+	const seen = new Set(shown.map(key));
+	return [...shown, ...more.filter((item) => {
+		const k = key(item);
+		if (seen.has(k)) return false;
+		seen.add(k);
+		return true;
+	})];
+}
+const named_key = (named: CompactArtist['name']) => named.uri ?? named.uuid ?? named.name;
+function merge_search(shown: MusicSearchResponse, more: MusicSearchResponse): MusicSearchResponse {
+	return {
+		tracks: append_unique(shown.tracks, SQLTracks.add_playback_saved_data_to_tracks(more.tracks), track => track.uid),
+		albums: append_unique(shown.albums, more.albums, album => named_key(album.title)),
+		artists: append_unique(shown.artists, more.artists, artist => named_key(artist.name)),
+		playlists: append_unique(shown.playlists, more.playlists, playlist => named_key(playlist.title)),
+		continuation: more.continuation
+	};
+}
+
 const empty_search_result = { tracks: [] as Track[], playlists: [] as CompactPlaylist[], artists: [] as CompactArtist[], albums: [] as CompactPlaylist[], continuation: null };
 const empty_statefull_search_result: StatefullMusicSearchResponse = { state: 'NONE', search_data: empty_search_result };
 function SearchScreen() {
@@ -51,6 +72,9 @@ function SearchScreen() {
 	const styles = theme_styles(colors);
 
 	const input_ref = useRef<any>(null);
+	// Which search a page belongs to, so one that lands after a new search is dropped
+	const search_generation = useRef(0);
+	const loading_more = useRef(false);
 
 	async function refresh_data() {
 		if (search_result.state === 'FUFILLED' && search_result.search_data.tracks.length > 0) {
@@ -89,10 +113,12 @@ function SearchScreen() {
 	}
 	async function search(query: string, service?: MusicServiceType) {
 		if (is_empty(query.trim())) return;
+		const generation = ++search_generation.current;
 		set_search_result({ state: 'LOADING', search_data: empty_search_result });
 		await Prefs.add_to_recent_searches(query);
 
 		const music_search_result: ResponseError | MusicSearchResponse = await Illusive.music_service.get(service ?? search_service)!.search!(query).catch(json_catch);
+		if (generation !== search_generation.current) return;
 		if ('error' in music_search_result) {
 			alert_error(music_search_result as ResponseError);
 			set_search_result({ state: 'NONE', search_data: empty_search_result });
@@ -101,6 +127,25 @@ function SearchScreen() {
 		music_search_result.tracks = SQLTracks.add_playback_saved_data_to_tracks(music_search_result.tracks);
 		if (music_search_result.tracks.length === 0 && music_search_result.albums.length === 0 && music_search_result.artists.length === 0 && music_search_result.playlists.length === 0) return false;
 		set_search_result({ state: 'FUFILLED', search_data: music_search_result });
+	}
+	async function load_more() {
+		if (search_result.state !== 'FUFILLED' || search_result.search_data.continuation === null || loading_more.current) return;
+		const search_continuation = Illusive.music_service.get(search_service)?.search_continuation;
+		if (search_continuation === undefined) return;
+		const generation = search_generation.current;
+		loading_more.current = true;
+		try {
+			const more: ResponseError | MusicSearchResponse = await search_continuation(search_result.search_data.continuation).catch(json_catch);
+			if (generation !== search_generation.current) return;
+			// A page that fails ends the paging; what's shown stays
+			const next = 'error' in more ? null : more;
+			set_search_result(prev => ({
+				...prev,
+				search_data: next === null ? { ...prev.search_data, continuation: null } : merge_search(prev.search_data, next)
+			}));
+		} finally {
+			loading_more.current = false;
+		}
 	}
 	async function on_end_editing() {
 		await search(search_query_state);
@@ -303,6 +348,10 @@ function SearchScreen() {
 														: search_result.search_data.playlists
 									}
 									renderItem={render_misc_component}
+									onEndReached={() => {
+										load_more().catch(catch_log);
+									}}
+									onEndReachedThreshold={0.5}
 									ListFooterComponent={() => <View style={{ height: 100 }} />}
 									ListEmptyComponent={() => <EmptyList />}
 								/>
