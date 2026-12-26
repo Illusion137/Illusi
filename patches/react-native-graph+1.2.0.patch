@@ -1,0 +1,239 @@
+diff --git a/node_modules/react-native-graph/lib/commonjs/AnimatedLineGraph.js b/node_modules/react-native-graph/lib/commonjs/AnimatedLineGraph.js
+index dd9628d..4675bf9 100644
+--- a/node_modules/react-native-graph/lib/commonjs/AnimatedLineGraph.js
++++ b/node_modules/react-native-graph/lib/commonjs/AnimatedLineGraph.js
+@@ -101,7 +101,7 @@ function AnimatedLineGraph(_ref) {
+     setHeight(Math.round(layout.height));
+   }, []);
+   const straightLine = (0, _react.useMemo)(() => {
+-    const path = _reactNativeSkia.Skia.Path.Make();
++    const path = _reactNativeSkia.Skia.PathBuilder.Make();
+ 
+     path.moveTo(0, height / 2);
+ 
+@@ -111,7 +111,7 @@ function AnimatedLineGraph(_ref) {
+       path.cubicTo(x, y, x, y, x, y);
+     }
+ 
+-    return path;
++    return path.build();
+   }, [height, width]);
+   const paths = (0, _reactNativeReanimated.useSharedValue)({});
+   const gradientPaths = (0, _reactNativeReanimated.useSharedValue)({});
+diff --git a/node_modules/react-native-graph/lib/commonjs/CreateGraphPath.js b/node_modules/react-native-graph/lib/commonjs/CreateGraphPath.js
+index 5202642..a67796e 100644
+--- a/node_modules/react-native-graph/lib/commonjs/CreateGraphPath.js
++++ b/node_modules/react-native-graph/lib/commonjs/CreateGraphPath.js
+@@ -79,13 +79,14 @@ function createGraphPathBase(_ref3) {
+     shouldFillGradient
+   } = _ref3;
+ 
+-  const path = _reactNativeSkia.Skia.Path.Make(); // Canvas width substracted by the horizontal padding => Actual drawing width
++  // Skia 2 paths are immutable: built with a PathBuilder
++  const builder = _reactNativeSkia.Skia.PathBuilder.Make(); // Canvas width substracted by the horizontal padding => Actual drawing width
+ 
+ 
+   const drawingWidth = width - 2 * horizontalPadding; // Canvas height substracted by the vertical padding => Actual drawing height
+ 
+   const drawingHeight = height - 2 * verticalPadding;
+-  if (graphData[0] == null) return path;
++  if (graphData[0] == null) return builder.build();
+   const points = [];
+   const startX = getXInRange(drawingWidth, graphData[0].date, range.x) + horizontalPadding;
+   const endX = getXInRange(drawingWidth, graphData[graphData.length - 1].date, range.x) + horizontalPadding;
+@@ -124,7 +125,7 @@ function createGraphPathBase(_ref3) {
+   for (let i = 0; i < points.length; i++) {
+     const point = points[i]; // first point needs to start the path
+ 
+-    if (i === 0) path.moveTo(point.x, point.y);
++    if (i === 0) builder.moveTo(point.x, point.y);
+     const prev = points[i - 1];
+     const prevPrev = points[i - 2];
+     if (prev == null) continue;
+@@ -136,20 +137,21 @@ function createGraphPathBase(_ref3) {
+     const cp2y = (p0.y + 2 * p1.y) / 3;
+     const cp3x = (p0.x + 4 * p1.x + point.x) / 6;
+     const cp3y = (p0.y + 4 * p1.y + point.y) / 6;
+-    path.cubicTo(cp1x, cp1y, cp2x, cp2y, cp3x, cp3y);
++    builder.cubicTo(cp1x, cp1y, cp2x, cp2y, cp3x, cp3y);
+ 
+     if (i === points.length - 1) {
+-      path.cubicTo(point.x, point.y, point.x, point.y, point.x, point.y);
++      builder.cubicTo(point.x, point.y, point.x, point.y, point.x, point.y);
+     }
+   }
+ 
++  const path = builder.build();
+   if (!shouldFillGradient) return path;
+-  const gradientPath = path.copy();
+-  gradientPath.lineTo(endX, height + verticalPadding);
+-  gradientPath.lineTo(0 + horizontalPadding, height + verticalPadding);
++  const gradientBuilder = _reactNativeSkia.Skia.PathBuilder.MakeFromPath(path);
++  gradientBuilder.lineTo(endX, height + verticalPadding);
++  gradientBuilder.lineTo(0 + horizontalPadding, height + verticalPadding);
+   return {
+     path: path,
+-    gradientPath: gradientPath
++    gradientPath: gradientBuilder.build()
+   };
+ }
+ 
+diff --git a/node_modules/react-native-graph/lib/module/AnimatedLineGraph.js b/node_modules/react-native-graph/lib/module/AnimatedLineGraph.js
+index f08d7f4..5621a8b 100644
+--- a/node_modules/react-native-graph/lib/module/AnimatedLineGraph.js
++++ b/node_modules/react-native-graph/lib/module/AnimatedLineGraph.js
+@@ -77,14 +77,14 @@ export function AnimatedLineGraph({
+     setHeight(Math.round(layout.height));
+   }, []);
+   const straightLine = useMemo(() => {
+-    const path = Skia.Path.Make();
++    const path = Skia.PathBuilder.Make();
+     path.moveTo(0, height / 2);
+     for (let i = 0; i < width - 1; i += 2) {
+       const x = i;
+       const y = height / 2;
+       path.cubicTo(x, y, x, y, x, y);
+     }
+-    return path;
++    return path.build();
+   }, [height, width]);
+   const paths = useSharedValue({});
+   const gradientPaths = useSharedValue({});
+diff --git a/node_modules/react-native-graph/lib/module/CreateGraphPath.js b/node_modules/react-native-graph/lib/module/CreateGraphPath.js
+index 85c30c5..fc798db 100644
+--- a/node_modules/react-native-graph/lib/module/CreateGraphPath.js
++++ b/node_modules/react-native-graph/lib/module/CreateGraphPath.js
+@@ -49,13 +49,14 @@ function createGraphPathBase({
+   canvasWidth: width,
+   shouldFillGradient
+ }) {
+-  const path = Skia.Path.Make();
++  // Skia 2 paths are immutable: built with a PathBuilder
++  const builder = Skia.PathBuilder.Make();
+ 
+   // Canvas width substracted by the horizontal padding => Actual drawing width
+   const drawingWidth = width - 2 * horizontalPadding;
+   // Canvas height substracted by the vertical padding => Actual drawing height
+   const drawingHeight = height - 2 * verticalPadding;
+-  if (graphData[0] == null) return path;
++  if (graphData[0] == null) return builder.build();
+   const points = [];
+   const startX = getXInRange(drawingWidth, graphData[0].date, range.x) + horizontalPadding;
+   const endX = getXInRange(drawingWidth, graphData[graphData.length - 1].date, range.x) + horizontalPadding;
+@@ -91,7 +92,7 @@ function createGraphPathBase({
+     const point = points[i];
+ 
+     // first point needs to start the path
+-    if (i === 0) path.moveTo(point.x, point.y);
++    if (i === 0) builder.moveTo(point.x, point.y);
+     const prev = points[i - 1];
+     const prevPrev = points[i - 2];
+     if (prev == null) continue;
+@@ -103,18 +104,19 @@ function createGraphPathBase({
+     const cp2y = (p0.y + 2 * p1.y) / 3;
+     const cp3x = (p0.x + 4 * p1.x + point.x) / 6;
+     const cp3y = (p0.y + 4 * p1.y + point.y) / 6;
+-    path.cubicTo(cp1x, cp1y, cp2x, cp2y, cp3x, cp3y);
++    builder.cubicTo(cp1x, cp1y, cp2x, cp2y, cp3x, cp3y);
+     if (i === points.length - 1) {
+-      path.cubicTo(point.x, point.y, point.x, point.y, point.x, point.y);
++      builder.cubicTo(point.x, point.y, point.x, point.y, point.x, point.y);
+     }
+   }
++  const path = builder.build();
+   if (!shouldFillGradient) return path;
+-  const gradientPath = path.copy();
+-  gradientPath.lineTo(endX, height + verticalPadding);
+-  gradientPath.lineTo(0 + horizontalPadding, height + verticalPadding);
++  const gradientBuilder = Skia.PathBuilder.MakeFromPath(path);
++  gradientBuilder.lineTo(endX, height + verticalPadding);
++  gradientBuilder.lineTo(0 + horizontalPadding, height + verticalPadding);
+   return {
+     path: path,
+-    gradientPath: gradientPath
++    gradientPath: gradientBuilder.build()
+   };
+ }
+ export function createGraphPath(props) {
+diff --git a/node_modules/react-native-graph/src/AnimatedLineGraph.tsx b/node_modules/react-native-graph/src/AnimatedLineGraph.tsx
+index 6b12417..f1b4b0a 100644
+--- a/node_modules/react-native-graph/src/AnimatedLineGraph.tsx
++++ b/node_modules/react-native-graph/src/AnimatedLineGraph.tsx
+@@ -133,7 +133,7 @@ export function AnimatedLineGraph({
+   );
+ 
+   const straightLine = useMemo(() => {
+-    const path = Skia.Path.Make();
++    const path = Skia.PathBuilder.Make();
+     path.moveTo(0, height / 2);
+     for (let i = 0; i < width - 1; i += 2) {
+       const x = i;
+@@ -141,7 +141,7 @@ export function AnimatedLineGraph({
+       path.cubicTo(x, y, x, y, x, y);
+     }
+ 
+-    return path;
++    return path.build();
+   }, [height, width]);
+ 
+   const paths = useSharedValue<{ from?: SkPath; to?: SkPath }>({});
+diff --git a/node_modules/react-native-graph/src/CreateGraphPath.ts b/node_modules/react-native-graph/src/CreateGraphPath.ts
+index 5676695..0059db7 100644
+--- a/node_modules/react-native-graph/src/CreateGraphPath.ts
++++ b/node_modules/react-native-graph/src/CreateGraphPath.ts
+@@ -144,14 +144,15 @@ function createGraphPathBase({
+ }: GraphPathConfigWithGradient | GraphPathConfigWithoutGradient):
+   | SkPath
+   | GraphPathWithGradient {
+-  const path = Skia.Path.Make();
++  // Skia 2 paths are immutable: built with a PathBuilder
++  const builder = Skia.PathBuilder.Make();
+ 
+   // Canvas width substracted by the horizontal padding => Actual drawing width
+   const drawingWidth = width - 2 * horizontalPadding;
+   // Canvas height substracted by the vertical padding => Actual drawing height
+   const drawingHeight = height - 2 * verticalPadding;
+ 
+-  if (graphData[0] == null) return path;
++  if (graphData[0] == null) return builder.build();
+ 
+   const points: SkPoint[] = [];
+ 
+@@ -211,7 +212,7 @@ function createGraphPathBase({
+     const point = points[i]!;
+ 
+     // first point needs to start the path
+-    if (i === 0) path.moveTo(point.x, point.y);
++    if (i === 0) builder.moveTo(point.x, point.y);
+ 
+     const prev = points[i - 1];
+     const prevPrev = points[i - 2];
+@@ -227,21 +228,22 @@ function createGraphPathBase({
+     const cp3x = (p0.x + 4 * p1.x + point.x) / 6;
+     const cp3y = (p0.y + 4 * p1.y + point.y) / 6;
+ 
+-    path.cubicTo(cp1x, cp1y, cp2x, cp2y, cp3x, cp3y);
++    builder.cubicTo(cp1x, cp1y, cp2x, cp2y, cp3x, cp3y);
+ 
+     if (i === points.length - 1) {
+-      path.cubicTo(point.x, point.y, point.x, point.y, point.x, point.y);
++      builder.cubicTo(point.x, point.y, point.x, point.y, point.x, point.y);
+     }
+   }
+ 
++  const path = builder.build();
+   if (!shouldFillGradient) return path;
+ 
+-  const gradientPath = path.copy();
++  const gradientBuilder = Skia.PathBuilder.MakeFromPath(path);
+ 
+-  gradientPath.lineTo(endX, height + verticalPadding);
+-  gradientPath.lineTo(0 + horizontalPadding, height + verticalPadding);
++  gradientBuilder.lineTo(endX, height + verticalPadding);
++  gradientBuilder.lineTo(0 + horizontalPadding, height + verticalPadding);
+ 
+-  return { path: path, gradientPath: gradientPath };
++  return { path: path, gradientPath: gradientBuilder.build() };
+ }
+ 
+ export function createGraphPath(props: GraphPathConfig): SkPath {
