@@ -30,7 +30,6 @@ function EmptyList() {
 	);
 }
 
-/** Results from the next page that aren't already shown, after the ones that are */
 function append_unique<T>(shown: T[], more: T[], key: (item: T) => string): T[] {
 	const seen = new Set(shown.map(key));
 	return [...shown, ...more.filter((item) => {
@@ -95,7 +94,6 @@ function SearchScreen() {
 		}, [])
 	);
 	const debounce_ms = 250;
-	// One debouncer per service, so typing fast fetches once; suggestions that land after a search started are dropped
 	const on_debounce_search_suggestion = useMemo(() => debounce((search_query: string) => {
 		const generation = search_generation.current;
 		(async () => {
