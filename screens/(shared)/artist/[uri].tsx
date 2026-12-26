@@ -55,6 +55,7 @@ export default function Artist() {
 	const [is_loading, set_is_loading] = useState(true);
 	const [loading_service, set_loading_service] = useState(false);
 	const from_service = useRef(false);
+	const service_kept_tracks = useRef(false);
 
 	useEffect(() => {
 		initial_data().finally(() => set_is_loading(false)).catch(catch_log);
@@ -103,8 +104,11 @@ export default function Artist() {
 		}
 		GLOBALS.global_var.artist_cache.add(uri, { artist_data: artist });
 		load_artist_first_pages(artist).then((full_artist) => {
-			if (from_service.current) return;
 			full_artist.tracks = SQLTracks.add_playback_saved_data_to_tracks(full_artist.tracks);
+			if (from_service.current) {
+				if (service_kept_tracks.current) set_artist_data(prev => ({ ...prev, tracks: full_artist.tracks, tracks_continuation: full_artist.tracks_continuation }));
+				return;
+			}
 			set_artist_data(prev => ({ ...full_artist, is_following: prev.is_following }));
 			GLOBALS.global_var.artist_cache.update(uri, { artist_data: full_artist });
 		}).catch(catch_log);
@@ -113,8 +117,11 @@ export default function Artist() {
 			load_service_artist(artist, split[0] === 'illusi' ? split[1] : undefined).then((service_artist) => {
 				if (service_artist === null) return;
 				from_service.current = true;
+				service_kept_tracks.current = service_artist.tracks === artist.tracks;
 				service_artist.tracks = SQLTracks.add_playback_saved_data_to_tracks(service_artist.tracks);
-				set_artist_data(service_artist);
+				set_artist_data(prev => (service_kept_tracks.current && prev.tracks.length > service_artist.tracks.length
+					? { ...service_artist, tracks: prev.tracks, tracks_continuation: prev.tracks_continuation }
+					: service_artist));
 				set_watched(service_artist.is_following === undefined ? undefined : !service_artist.is_following);
 				GLOBALS.global_var.artist_cache.update(uri, { artist_data: service_artist });
 			}).finally(() => set_loading_service(false)).catch(catch_log);
