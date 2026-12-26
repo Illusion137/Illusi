@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, TextInput, FlatList, TouchableHighlight, TouchableOpacity, Alert, ScrollView, ActivityIndicator } from 'react-native';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { View, Text, StyleSheet, TextInput, FlatList, TouchableHighlight, TouchableOpacity, Alert, ScrollView, ActivityIndicator, Keyboard } from 'react-native';
 import { Ionicons, Octicons } from '@expo/vector-icons';
 import type { CompactArtist, CompactPlaylist, MusicSearchResponse, MusicServiceType, StatefullMusicSearchResponse, Track } from '@illusive/types';
 import { Prefs } from '@illusive/prefs';
@@ -95,7 +95,9 @@ function SearchScreen() {
 		}, [])
 	);
 	const debounce_ms = 250;
-	const on_debounce_search_suggestion = debounce((search_query: string) => {
+	// One debouncer per service, so typing fast fetches once; suggestions that land after a search started are dropped
+	const on_debounce_search_suggestion = useMemo(() => debounce((search_query: string) => {
+		const generation = search_generation.current;
 		(async () => {
 			const map_suggestion = (item: Suggestions.SuggestionItem) => {
 				if (typeof item === 'string') return item;
@@ -103,9 +105,11 @@ function SearchScreen() {
 				return item;
 			};
 			const suggestions = await Suggestions.get_music_service_suggestions(search_query, search_service);
+			if (generation !== search_generation.current) return;
 			set_searching_data(suggestions.map(map_suggestion));
 		})().catch(catch_log);
-	}, debounce_ms);
+	}, debounce_ms), [search_service]);
+	useEffect(() => () => on_debounce_search_suggestion.cancel(), [on_debounce_search_suggestion]);
 
 	function get_previous_searches() {
 		set_search_result(empty_statefull_search_result);
@@ -114,6 +118,9 @@ function SearchScreen() {
 	async function search(query: string, service?: MusicServiceType) {
 		if (is_empty(query.trim())) return;
 		const generation = ++search_generation.current;
+		// A focused input would put the screen back into suggestions on its next focus event (iOS restores focus to it)
+		Keyboard.dismiss();
+		on_debounce_search_suggestion.cancel();
 		set_search_result({ state: 'LOADING', search_data: empty_search_result });
 		await Prefs.add_to_recent_searches(query);
 
@@ -185,7 +192,7 @@ function SearchScreen() {
 
 	const render_chip_header_component = () => (
 		<View>
-			<ScrollView horizontal={true} contentContainerStyle={styles.chips_container}>
+			<ScrollView horizontal={true} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips_container}>
 				{search_services.map(service => (
 					<TouchableOpacity
 						style={{ ...styles.chip, borderColor: search_service === service ? colors.secondary : colors.primary, backgroundColor: search_service === service ? colors.card : colors.background }}
@@ -197,7 +204,7 @@ function SearchScreen() {
 				))}
 			</ScrollView>
 			{search_result.state === 'FUFILLED' ? (
-				<ScrollView horizontal={true} contentContainerStyle={styles.chips_container}>
+				<ScrollView horizontal={true} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips_container}>
 					{search_modes
 						.filter((mode) => {
 							if (mode === 'Smart') return true;
@@ -323,6 +330,8 @@ function SearchScreen() {
 				{search_result.state === 'NONE' ? (
 					<FlatList
 						style={styles.search_list}
+						keyboardShouldPersistTaps="handled"
+						keyboardDismissMode="on-drag"
 						data={[...searching_data].sort((a, b) => suggestion_value(b) - suggestion_value(a))}
 						renderItem={render_query_items}
 						ListFooterComponent={() => <View style={{ height: 100 }} />}
@@ -336,6 +345,8 @@ function SearchScreen() {
 						: (
 								<FlatList
 									style={styles.search_list}
+									keyboardShouldPersistTaps="handled"
+									keyboardDismissMode="on-drag"
 									data={
 										search_mode === 'Smart'
 											? Illusive.smart_search(search_query_state, search_result.search_data)
